@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PM Interview Coach</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong>PM Interview Coach</strong>
+  <nav><a class="active" href="/">Interview</a><a href="/history">History</a><a href="/config">Configure</a></nav>
+</header>
+<main>
+  <div class="welcome" id="welcome" hidden>
+    <strong>Welcome. What should I call you?</strong>
+    <p class="hint">This app is just for you. Your level, stars and every interview are saved on this computer.</p>
+    <div class="row2">
+      <input id="newName" placeholder="Your name" maxlength="30" aria-label="Your name">
+      <button class="primary" id="makeProfile" type="button">Start</button>
+    </div>
+  </div>
+  <div class="badge" id="badge" aria-live="polite"></div>
+  <div id="skills"></div>
+
+  <div class="setup" id="setup">
+    <div>
+      <label for="qtype">Question type</label>
+      <select id="qtype">
+        <option value="">Any</option>
+        <option>Product design</option>
+        <option>Product strategy</option>
+        <option>Metrics and execution</option>
+        <option>Behavioral</option>
+        <option>Estimation</option>
+      </select>
+    </div>
+    <div>
+      <label class="inline"><input type="checkbox" id="focusSkill" checked>Aim at my weakest skill</label>
+      <label class="inline"><input type="checkbox" id="timed" checked><span>Timed interview (<span id="limitMin">30</span> minutes)</span></label>
+      <label class="inline"><input type="checkbox" id="practice">Practice only (does not change my level)</label>
+    </div>
+  </div>
+
+  <div class="chatbar"><span class="metaline" id="meta"></span><span id="timer" aria-label="Time left">30:00</span></div>
+  <div id="chat" aria-live="polite"></div>
+
+  <form id="form">
+    <textarea id="input" rows="3" placeholder="Type your answer, or press Speak and talk. Enter sends, Shift+Enter adds a line." disabled></textarea>
+    <div class="btncol">
+      <button type="button" id="mic" disabled>Speak</button>
+      <button class="primary" id="send" disabled>Send</button>
+    </div>
+  </form>
+
+  <div class="actions">
+    <button id="start" disabled>Start interview</button>
+    <button id="end" disabled>End interview and get my score</button>
+  </div>
+  <div id="status" class="note"></div>
+
+  <section id="result" class="result" hidden></section>
+
+  <h2>Your recent interviews</h2>
+  <div id="history"><p class="hint">Nothing yet.</p></div>
+  <p class="hint"><a href="/history">See everything, with transcripts and model answers, on the History page.</a></p>
+
+  <h2>Voice settings</h2>
+  <div class="options">
+    <div>
+      <label class="inline"><input type="checkbox" id="speakReplies" checked>Speak the interviewer's replies aloud</label>
+      <label class="inline"><input type="checkbox" id="autoSend" checked>Send my answer when I stop speaking</label>
+      <label class="inline"><input type="checkbox" id="handsFree">Hands-free: listen again after the interviewer speaks</label>
+    </div>
+    <div>
+      <label for="silence">Stop listening after silence</label>
+      <select id="silence">
+        <option value="0">Never (I press Stop)</option>
+        <option value="3">3 seconds</option>
+        <option value="5" selected>5 seconds</option>
+        <option value="8">8 seconds</option>
+      </select>
+      <label for="lang">Language</label>
+      <select id="lang">
+        <option value="en-IN" selected>English (India)</option>
+        <option value="en-US">English (US)</option>
+        <option value="en-GB">English (UK)</option>
+        <option value="hi-IN">Hindi</option>
+      </select>
+    </div>
+  </div>
+  <p class="hint" id="voiceHint"></p>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+const chat = $("chat"), input = $("input"), sendBtn = $("send"), micBtn = $("mic");
+const startBtn = $("start"), endBtn = $("end"), statusEl = $("status"), form = $("form");
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const synth = window.speechSynthesis;
+
+let history = [];          // the whole conversation; the server is stateless, so we send it every time
+let qId = null;            // which question the server picked; sent back every turn so it stays the same
+let interviewer = "Interviewer";
+let busy = false;
+let profile = null;        // your profile, or null until you have entered your name
+let limitMin = 30;
+let startedAt = 0, timerHandle = null, timedRun = false;
+
+// ---------- small helpers ----------
+function setStatus(text, isError) {
+  statusEl.textContent = text || "";
+  statusEl.className = "note" + (isError ? " error" : "");
+}
+
+function setBusy(b) {
+  busy = b;
+  const live = history.length > 0;
+  input.disabled = b || !live;
+  sendBtn.disabled = b || !live;
+  endBtn.disabled = b || !live;
+  startBtn.disabled = b || !profile;
+  micBtn.disabled = b || !live || !SR;
+  for (const id of ["qtype", "focusSkill", "timed", "practice"]) $(id).disabled = b || live;   // no changing the setup mid-interview
+}
+
+function addMessage(role, text) {
+  const box = el("div", "msg " + role);
+  box.append(el("span", "who", role === "assistant" ? interviewer : "You"), el("p", "", text));
+  chat.append(box);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+async function loadConfig() {
+  try {
+    const cfg = await (await fetch("/api/config")).json();
+    interviewer = cfg.interviewer_name;
+    limitMin = cfg.time_limit_min || 30;
+    $("limitMin").textContent = limitMin;
+  } catch (e) { setStatus("Could not load the config", true); }
+}
+
+// ---------- profile, level badge, skills ----------
+let lastStars = 0;
+function renderProfile(p) {
+  const badge = $("badge");
+  badge.innerHTML = ""; badge.className = "badge"; badge.removeAttribute("data-level");
+  profile = p && p.exists ? p : null;
+  $("welcome").hidden = !!profile;
+  $("setup").hidden = !profile;
+  if (!profile) {
+    badge.classList.add("plain");
+    badge.append(el("div", "hint", "Enter your name above to start. Your first interview places you at a level."));
+    $("skills").innerHTML = ""; $("history").innerHTML = ""; $("history").append(el("p", "hint", "Nothing yet."));
+    startBtn.disabled = true;
+    return;
+  }
+  if (p.level) badge.dataset.level = p.level;
+  const av = el("div", "avatar");
+  av.append(ringEl(p.level ? p.stars / p.stars_needed : 0, 84, 6, null, "prog"), el("div", "face", LEVEL_ICON[p.level] || "\u2753"));
+  const info = el("div", "info");
+  info.append(el("p", "name", p.name));
+  const lv = el("div", ""); lv.append(el("span", "level", p.level || "Unrated"));
+  if (p.level) lv.append(starsEl(p.stars, p.stars_needed, lastStars, false));
+  info.append(lv);
+  const chips = el("div", "chips");
+  chips.append(el("span", "chip", "\u26a1 " + p.points + " points"));
+  if (p.streak > 0) chips.append(el("span", "chip", "\ud83d\udd25 " + p.streak + "-day streak"));
+  if (p.provisional && p.level) chips.append(el("span", "chip", "provisional"));
+  info.append(chips, el("p", "goal", p.goal));
+  badge.append(av, info);
+  lastStars = p.level ? p.stars : 0;
+  skillsPanel($("skills"), p);
+
+  const box = $("history");
+  box.innerHTML = "";
+  if (!p.recent.length) { box.append(el("p", "hint", "Nothing yet. Your first interview places you at a level.")); }
+  else {
+    const table = el("table", "hist");
+    const head = el("tr"); ["Date", "Question", "Score", "Level"].forEach((h) => head.append(el("th", "", h)));
+    table.append(head);
+    for (const r of p.recent) {
+      const tr = el("tr");
+      tr.append(el("td", "", r.date), el("td", "", r.question.slice(0, 70)), el("td", "", r.score + (r.star_earned ? " \u2b50" : "")), el("td", "", r.level_after || ""));
+      table.append(tr);
+    }
+    box.append(table);
+  }
+  startBtn.disabled = busy;
+}
+
+async function loadProfile() {
+  try { renderProfile(await (await fetch("/api/profile")).json()); }
+  catch (e) { renderProfile(null); }
+}
+
+$("makeProfile").addEventListener("click", async () => {
+  const name = $("newName").value.trim();
+  if (!name) { setStatus("Type your name first.", true); return; }
+  try { renderProfile(await post("/api/profile", { name })); setStatus(""); }
+  catch (e) { setStatus(e.message, true); }
+});
+
+// ---------- the timer ----------
+function elapsedSec() { return startedAt ? (Date.now() - startedAt) / 1000 : 0; }
+
+function stopTimer() { clearInterval(timerHandle); timerHandle = null; $("timer").className = ""; }
+
+function startTimer() {
+  const t = $("timer");
+  startedAt = Date.now();
+  const params = new URLSearchParams(location.search);
+  const limitS = Number(params.get("limit")) > 0 ? Number(params.get("limit")) : limitMin * 60;   // ?limit=SECONDS is for testing
+  t.className = "on";
+  const tick = () => {
+    const left = limitS - elapsedSec();
+    t.textContent = mmss(left);
+    t.className = "on" + (left <= 60 ? " hot" : left <= 300 ? " warn" : "");
+    if (left <= 300 && left > 295) setStatus("Five minutes left. Move toward your recommendation, your metrics and your main risk.");
+    if (left <= 0 && history.length) { stopTimer(); setStatus("Time is up. Grading your interview..."); endInterview("time"); }
+  };
+  tick();
+  timerHandle = setInterval(tick, 500);
+}
+
+// ---------- the results screen ----------
+function showResult(r) {
+  const box = $("result");
+  box.innerHTML = "";
+  box.hidden = false;
+  if (!r.scored) {
+    box.append(el("h3", "", "Interview saved"), el("p", "", r.reason || ""));
+    return;
+  }
+  const res = r.result, fb = r.feedback;
+  const color = scoreColor(res.score);
+  const head = el("div", "scorehead");
+  const ring = el("div", "ring");
+  const num = el("div", "num"); const n = el("span", "", "0"); num.append(n, el("small", "", "out of 100"));
+  ring.append(ringEl(res.score / 100, 120, 11, color, "arc"), num);
+  const side = el("div", "");
+  side.append(el("div", "bandname", bandName(res.score) + (r.practice ? " (practice)" : "")));
+  if (res.points) side.append(el("span", "xp", "+" + res.points + " XP"));
+  if (res.level_after) {
+    const lvl = el("div", "");
+    lvl.append(el("span", "level", res.level_after + " "));
+    lvl.append(starsEl(res.stars_after, 3, res.stars_before === res.stars_after ? 99 : res.stars_before, true));
+    side.append(lvl);
+  }
+  head.append(ring, side);
+  box.append(head);
+  const t0 = performance.now();
+  (function tick(t) { const k = Math.min(1, (t - t0) / 1100); n.textContent = String(Math.round(res.score * k)); if (k < 1) requestAnimationFrame(tick); })(t0);
+
+  const order = ["Beginner", "Intermediate", "Advanced"];
+  const up = res.level_before && order.indexOf(res.level_after) > order.indexOf(res.level_before);
+  const placed = !r.practice && !res.level_before;
+  if (up || placed || res.level_before !== res.level_after) {
+    box.append(el("div", "levelup" + (up || placed ? "" : " down"),
+      placed ? "\ud83c\udfaf You are placed at " + res.level_after
+      : up ? "\ud83c\udf89 LEVEL UP! " + res.level_before + " \u2192 " + res.level_after
+      : "Level adjusted: " + res.level_before + " \u2192 " + res.level_after));
+  }
+  if (up || res.star_earned) confetti();
+
+  const ev = el("ul", "events");
+  res.events.forEach((t) => ev.append(el("li", "", (/^Star earned/.test(t) ? "\u2b50 " : /^Promoted/.test(t) ? "\ud83c\udf89 " : "") + t)));
+  box.append(ev);
+
+  box.append(el("h3", "", "How you did"));
+  dimBars(box, r.dimensions, fb.scores, fb.evidence);
+  if (fb.strengths.length) box.append(el("p", "", "\ud83d\udcaa Strengths: " + fb.strengths.join("; ")));
+  if (fb.tip) box.append(el("p", "tipbox", "\ud83d\udca1 Try next time: " + fb.tip));
+  if (fb.summary) box.append(el("p", "hint", fb.summary));
+  modelAnswer(box, r.model_answer);
+  box.append(el("p", "hint", "This interview, with the full transcript, is saved on your History page."));
+  box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ---------- the interviewer speaks (text to speech) ----------
+function pickVoice(lang) {
+  const voices = synth ? synth.getVoices() : [];
+  const base = lang.slice(0, 2).toLowerCase();
+  const matches = voices.filter((v) => v.lang.replace("_", "-").toLowerCase().startsWith(base));
+  return matches.find((v) => v.lang.replace("_", "-").toLowerCase() === lang.toLowerCase() && v.localService)
+      || matches.find((v) => v.localService) || matches[0] || null;
+}
+
+function speak(text, done) {
+  let finished = false;
+  const finish = () => { if (!finished) { finished = true; if (done) done(); } };
+  if (!synth || !$("speakReplies").checked) { finish(); return; }
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = $("lang").value;
+  const v = pickVoice(u.lang);
+  if (v) u.voice = v;
+  u.onend = finish;
+  u.onerror = finish;
+  synth.speak(u);
+}
+
+// ---------- the candidate speaks (speech to text) ----------
+let rec = null, listening = false, finalText = "", silenceTimer = null;
+
+function startListening() {
+  if (!SR || listening || busy || history.length === 0) return;
+  if (synth) synth.cancel();                  // never listen while the interviewer is talking
+  rec = new SR();
+  rec.lang = $("lang").value;
+  rec.continuous = true;                      // keep listening through pauses
+  rec.interimResults = true;                  // show words as they are recognised
+  finalText = input.value.trim() ? input.value.trim() + " " : "";
+
+  rec.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const piece = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += piece + " "; else interim += piece;
+    }
+    input.value = (finalText + interim).trim();
+    clearTimeout(silenceTimer);
+    const secs = Number($("silence").value);
+    if (secs > 0) silenceTimer = setTimeout(stopListening, secs * 1000);   // silence after you started talking
+  };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      listening = false;
+      setStatus("The browser blocked the microphone. Allow it in the address bar, then try again.", true);
+    } else if (e.error !== "no-speech" && e.error !== "aborted") {
+      setStatus("Speech recognition problem: " + e.error, true);
+    }
+  };
+  rec.onend = () => {
+    if (listening) { try { rec.start(); return; } catch (err) { /* fall through and finish */ } }  // Chrome ends sessions on its own; restart
+    finishListening();
+  };
+
+  listening = true;
+  micBtn.textContent = "Stop";
+  micBtn.classList.add("listening");
+  setStatus("Listening. Speak your answer.");
+  try { rec.start(); } catch (err) { listening = false; finishListening(); }
+}
+
+function stopListening() {
+  if (!listening) return;
+  listening = false;
+  clearTimeout(silenceTimer);
+  try { rec.stop(); } catch (err) { finishListening(); }
+}
+
+function finishListening() {
+  listening = false;
+  clearTimeout(silenceTimer);
+  micBtn.textContent = "Speak";
+  micBtn.classList.remove("listening");
+  if (input.value.trim() && $("autoSend").checked && !busy) {
+    form.requestSubmit();
+  } else if (input.value.trim()) {
+    setStatus("Check your answer, edit it if you like, then press Send.");
+  } else if (statusEl.className.indexOf("error") === -1) {
+    setStatus("");
+  }
+}
+
+micBtn.addEventListener("click", () => { listening ? stopListening() : startListening(); });
+
+// ---------- the interview flow ----------
+function showReply(reply) {
+  history.push({ role: "assistant", content: reply });
+  addMessage("assistant", reply);
+  speak(reply, () => {
+    if ($("handsFree").checked && history.length > 0 && !busy && !listening) startListening();
+  });
+}
+
+startBtn.addEventListener("click", async () => {
+  stopListening();
+  if (synth) synth.cancel();
+  stopTimer();
+  history = [];
+  qId = null;
+  chat.innerHTML = "";
+  $("meta").textContent = "";
+  $("result").hidden = true;
+  timedRun = $("timed").checked;
+  setBusy(true);
+  setStatus("Starting...");
+  try {
+    await loadConfig();
+    const r = await post("/api/chat", { history: [], qtype: $("qtype").value, focus: $("focusSkill").checked, timed: timedRun, elapsed_s: 0 });
+    qId = r.q;
+    const m = r.meta || {};
+    $("meta").textContent = [m.type, m.difficulty && (m.difficulty + " question"), m.aimed_at && "aimed at your weakest skill"].filter(Boolean).join(" \u00b7 ");
+    setStatus(r.level ? "Interview level: " + r.level + "." : "Placement interview: this sets your starting level.");
+    showReply(r.reply);
+    if (timedRun) startTimer();
+  } catch (e) { setStatus(e.message, true); }
+  setBusy(false);
+  input.focus();
+});
+
+form.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (listening) {                            // sending while listening: stop the microphone first
+    listening = false;
+    clearTimeout(silenceTimer);
+    try { rec.stop(); } catch (err) { /* already stopped */ }
+  }
+  const text = input.value.trim();
+  if (!text || history.length === 0 || busy) return;
+  if (synth) synth.cancel();
+  input.value = "";
+  history.push({ role: "user", content: text });
+  addMessage("user", text);
+  setBusy(true);
+  setStatus(interviewer + " is thinking...");
+  try {
+    const r = await post("/api/chat", { history, q: qId, timed: timedRun, elapsed_s: elapsedSec() });
+    setStatus("");
+    setBusy(false);
+    showReply(r.reply);
+  } catch (e) {
+    history.pop();                             // undo, so you can resend the same answer
+    chat.lastElementChild.remove();
+    input.value = text;
+    setStatus(e.message, true);
+    setBusy(false);
+  }
+  input.focus();
+});
+
+input.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); form.requestSubmit(); }
+});
+
+async function endInterview(by) {
+  if (!history.length) return;
+  stopListening();
+  if (synth) synth.cancel();
+  const duration = elapsedSec();
+  stopTimer();
+  setBusy(true);
+  setStatus("Grading your interview...");
+  try {
+    const r = await post("/api/finish", { history, q: qId, practice: $("practice").checked, timed: timedRun, duration_s: duration, ended_by: by });
+    setStatus("Saved. " + (r.scored ? "Scored." : ""));
+    history = [];
+    showResult(r);
+    if (r.profile) renderProfile(r.profile); else loadProfile();
+  } catch (e) { setStatus(e.message, true); }
+  setBusy(false);
+}
+endBtn.addEventListener("click", () => endInterview("user"));
+
+// ---------- start-up ----------
+$("voiceHint").textContent = SR
+  ? "Chrome and Edge usually send your speech to their cloud service to transcribe it. Use practice content only, nothing confidential. The first time, the browser asks for microphone permission."
+  : "Speech input needs Chrome or Edge. You can still type your answers.";
+if (synth && synth.getVoices) synth.getVoices();   // some browsers load their voice list lazily
+loadConfig();
+loadProfile().then(() => setBusy(false));
+</script>
+</body>
+</html>

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configure - PM Interview Coach</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong>PM Interview Coach</strong>
+  <nav><a href="/">Interview</a><a href="/history">History</a><a class="active" href="/config">Configure</a></nav>
+</header>
+<main>
+  <h2>Models</h2>
+  <p class="hint">Choose which model plays the interviewer and which one grades interviews. Frontier models like Claude and Grok are usually more accurate.
+  Open-source models (through Ollama on your own computer, or Groq / OpenRouter) are cheaper or free but weaker, especially as the grader.
+  API keys are never typed here: set them in the terminal, as the note under each picker says.</p>
+  <div id="models" class="grid"></div>
+  <h2>Interviewer</h2>
+  <div class="grid">
+    <div><label for="interviewer_name">Name</label><input id="interviewer_name"></div>
+    <div><label for="interviewer_role">Role</label><input id="interviewer_role"></div>
+    <div><label for="interview_type">Ask questions of type</label><select id="interview_type"></select></div>
+    <div><label for="difficulty">Difficulty</label><select id="difficulty"></select></div>
+    <div><label for="questioning_style">How often does the interviewer ask a question?</label><select id="questioning_style"></select></div>
+    <div><label for="max_questions">Exchanges before feedback</label><input id="max_questions" type="number" min="3" max="16"></div>
+    <div><label for="time_limit_min">Timed interview length (minutes)</label><input id="time_limit_min" type="number" min="5" max="60"></div>
+  </div>
+  <p class="hint">With "Low", the interviewer mostly says things like "go on" and lets you think out loud. With "High", it probes on most turns.</p>
+
+  <h2>Question bank</h2>
+  <p class="hint">A built-in bank of tagged questions (type, level, company style, skills). The interviewer picks one that suits your level, aims at your weakest skill when you ask it to, and avoids repeats.</p>
+  <label class="inline"><input type="checkbox" id="use_builtin_bank"> Use the built-in question bank</label>
+  <div id="bank"></div>
+
+  <h2>Your own questions</h2>
+  <p class="hint">These are mixed in with the built-in bank below. Each question has its own case context (facts the interviewer may share when you ask) and key points (what a strong answer might cover). Key points are private: the interviewer uses them to guide you, never to grade you on matching them.</p>
+  <div id="questions"></div>
+  <button id="add-question" type="button">Add question</button>
+
+  <h2>Rules</h2>
+  <p class="hint">One rule per line. These are always on.</p>
+  <textarea id="rules" rows="6"></textarea>
+
+  <h2>Levers</h2>
+  <p class="hint">A lever is one move the interviewer can make. The built-in set below is switched on or off by the candidate's level, so Beginner gets more help and Advanced gets none. Add your own extra levers here, or reuse a built-in name to change when it is used.</p>
+  <div id="builtin-levers"></div>
+  <h3>Your extra levers</h3>
+  <div id="levers"></div>
+  <button id="add-lever" type="button">Add lever</button>
+
+  <h2>Frameworks</h2>
+  <p class="hint">Structures the interviewer knows, matched to the question type. They are used to judge whether your thinking is structured, and are not recited back to you.</p>
+  <div id="frameworks"></div>
+  <button id="add-framework" type="button">Add framework</button>
+
+  <h2>Examples</h2>
+  <p class="hint">Show the interviewer what good looks like: a situation and the response you want.</p>
+  <div id="examples"></div>
+  <button id="add-example" type="button">Add example</button>
+
+  <div class="actions">
+    <button class="primary" id="save" type="button">Save</button>
+    <button id="reset" type="button">Reset to defaults</button>
+  </div>
+
+  <h2>Preview</h2>
+  <p class="hint">See the exact text the interviewer model receives for one question. Previewing does not save.</p>
+  <div class="grid"><div><label for="preview-q">Question</label><select id="preview-q"></select></div></div>
+  <div class="actions"><button id="preview" type="button">Preview the prompt</button></div>
+  <div id="status" class="note"></div>
+  <pre id="prompt" hidden></pre>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const TYPES = ["Product design", "Product strategy", "Metrics and execution", "Behavioral", "Estimation"];
+let SKILLS = [], BANK = [];
+const LEVELS = ["Easy", "Medium", "Hard"];
+const STYLES = [["Low", "Low: mostly lets me talk"], ["Medium", "Medium: about every other turn"], ["High", "High: probes on most turns"]];
+
+function setStatus(text, isError) { $("status").textContent = text || ""; $("status").className = "note" + (isError ? " error" : ""); }
+
+function fillSelect(el, options, value) {
+  el.innerHTML = "";
+  const pairs = options.map((o) => (Array.isArray(o) ? o : [o, o]));
+  if (!pairs.some((p) => p[0] === value)) pairs.push([value, value]);          // keep a custom saved value
+  for (const [v, label] of pairs) { const opt = document.createElement("option"); opt.value = v; opt.textContent = label; el.append(opt); }
+  el.value = value;
+}
+
+// Field kinds: text = one line, area = several lines, type = question type, anytype = question type or Any.
+function makeField(key, kind, value) {
+  let f;
+  if (kind === "area") { f = document.createElement("textarea"); f.rows = 4; f.value = Array.isArray(value) ? value.join("\n") : (value || ""); }
+  else if (kind === "type" || kind === "anytype") {
+    f = document.createElement("select");
+    fillSelect(f, kind === "anytype" ? ["Any", ...TYPES] : TYPES, value || (kind === "anytype" ? "Any" : TYPES[0]));
+  } else if (kind === "level" || kind === "style") {
+    f = document.createElement("select");
+    fillSelect(f, kind === "level" ? [["", "Any level"], "Beginner", "Intermediate", "Advanced"]
+                                   : [["", "Any"], "Big tech", "Fintech", "Startup", "AI"], value || "");
+  } else if (kind === "focus") {
+    f = document.createElement("select"); f.multiple = true; f.size = 5;
+    for (const s of SKILLS) { const o = document.createElement("option"); o.value = s.key; o.textContent = s.label; o.selected = (value || []).includes(s.key); f.append(o); }
+  } else { f = document.createElement("input"); f.value = value || ""; }
+  f.dataset.key = key;
+  return f;
+}
+
+function addCard(containerId, fields, values) {
+  const card = document.createElement("div");
+  card.className = "card";
+  const remove = document.createElement("button");
+  remove.type = "button"; remove.className = "remove"; remove.textContent = "Remove";
+  remove.addEventListener("click", () => { card.remove(); refreshPreviewChoices(); });
+  card.append(remove);
+  for (const [key, label, kind] of fields) {
+    const l = document.createElement("label"); l.textContent = label;
+    card.append(l, makeField(key, kind, values && values[key]));
+  }
+  $(containerId).append(card);
+  refreshPreviewChoices();
+}
+
+const FIELDS = {
+  questions: [["type", "Type", "type"], ["question", "Question", "text"],
+              ["context", "Case context: facts the interviewer can share when asked", "area"],
+              ["key_points", "Key points of a strong answer (one per line, private)", "area"],
+              ["difficulty", "Suits level (optional)", "level"], ["style", "Company style (optional)", "style"],
+              ["focus", "Skills it exercises (optional, Ctrl+click for several). Used to aim at your weakest skill", "focus"]],
+  levers: [["name", "Name", "text"], ["when", "Use it when...", "text"], ["example", "Example line", "text"]],
+  frameworks: [["for_type", "For question type", "anytype"], ["name", "Name", "text"], ["when", "Use for", "text"], ["steps", "Steps", "area"]],
+  examples: [["situation", "Situation", "text"], ["response", "Interviewer should say something like", "text"]],
+};
+
+const lines = (text) => text.split("\n").map((s) => s.trim()).filter(Boolean);
+
+function readCards(containerId) {
+  return [...$(containerId).children].map((card) => {
+    const row = {};
+    card.querySelectorAll("[data-key]").forEach((f) => {
+      row[f.dataset.key] = f.multiple ? [...f.selectedOptions].map((o) => o.value) : f.value;
+    });
+    if ("key_points" in row) row.key_points = lines(row.key_points);
+    return row;
+  });
+}
+
+
+// ---------- model pickers ----------
+let PROVIDERS = [];
+const MODEL_ROLES = [["chat", "Interviewer model"], ["judge", "Grader (judge) model"]];
+
+function providerOf(id) { return PROVIDERS.find((p) => p.id === id) || PROVIDERS[0]; }
+
+function modelNote(role) {
+  const p = providerOf($("m-" + role + "-provider").value);
+  const n = $("m-" + role + "-note");
+  let t = p.key_env ? (p.key_set ? p.key_env + " is set." : "Key not found. In the terminal run:  $env:" + p.key_env + " = \"your-key\"  and restart the app.") : "No key needed. Make sure the server is running, for example: ollama pull llama3.1";
+  n.textContent = t; n.className = "note" + (p.key_env && !p.key_set ? " error" : "");
+  $("m-" + role + "-url-wrap").hidden = !p.editable_url;
+  $("m-" + role + "-model").placeholder = p.default_model || "model name, e.g. check the provider's model list";
+}
+
+function drawModels(models) {
+  const box = $("models"); box.innerHTML = "";
+  for (const [role, title] of MODEL_ROLES) {
+    const m = models[role];
+    const card = document.createElement("div"); card.className = "card";
+    card.innerHTML = '<strong></strong>' +
+      '<label>Provider</label><select id="m-' + role + '-provider"></select>' +
+      '<label>Model name</label><input id="m-' + role + '-model">' +
+      '<div id="m-' + role + '-url-wrap" hidden><label>Server URL</label><input id="m-' + role + '-url" placeholder="http://localhost:11434/v1"></div>' +
+      '<div id="m-' + role + '-note" class="note"></div>' +
+      '<button type="button" id="m-' + role + '-test">Test this model</button> <span id="m-' + role + '-result" class="note"></span>';
+    card.querySelector("strong").textContent = title;
+    box.append(card);
+    const sel = $("m-" + role + "-provider");
+    PROVIDERS.forEach((p) => { const o = document.createElement("option"); o.value = p.id; o.textContent = p.label; sel.append(o); });
+    sel.value = m.provider; $("m-" + role + "-model").value = m.model; $("m-" + role + "-url").value = m.base_url || "";
+    sel.addEventListener("change", () => { $("m-" + role + "-model").value = providerOf(sel.value).default_model; modelNote(role); });
+    $("m-" + role + "-test").addEventListener("click", async () => {
+      const out = $("m-" + role + "-result"); out.textContent = "Testing..."; out.className = "note";
+      try {
+        const r = await post("/api/model_test", modelValues(role));
+        out.textContent = r.ok ? "Works. Model said: " + r.reply : r.error; out.className = "note" + (r.ok ? "" : " error");
+      } catch (e) { out.textContent = e.message; out.className = "note error"; }
+    });
+    modelNote(role);
+  }
+}
+
+function modelValues(role) {
+  return { provider: $("m-" + role + "-provider").value, model: $("m-" + role + "-model").value.trim(), base_url: $("m-" + role + "-url").value.trim() };
+}
+
+function collect() {
+  return {
+    models: { chat: modelValues("chat"), judge: modelValues("judge") },
+    interviewer_name: $("interviewer_name").value, interviewer_role: $("interviewer_role").value,
+    interview_type: $("interview_type").value, difficulty: $("difficulty").value,
+    questioning_style: $("questioning_style").value, max_questions: $("max_questions").value,
+    time_limit_min: $("time_limit_min").value, use_builtin_bank: $("use_builtin_bank").checked,
+    questions: readCards("questions"), rules: lines($("rules").value),
+    levers: readCards("levers"), frameworks: readCards("frameworks"), examples: readCards("examples"),
+  };
+}
+
+function refreshPreviewChoices() {
+  const sel = $("preview-q");
+  const keep = sel.value;
+  sel.innerHTML = "";
+  const add = (q, tag) => {
+    const opt = document.createElement("option");
+    opt.value = JSON.stringify({ type: q.type, question: q.question });
+    opt.textContent = tag + (q.type || "") + ": " + (q.question || "(empty)").slice(0, 60);
+    sel.append(opt);
+  };
+  readCards("questions").forEach((q) => add(q, "Yours: "));
+  if ($("use_builtin_bank").checked) BANK.filter((q) => q.source === "bank").forEach((q) => add(q, "Bank: "));
+  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+
+function drawBank(data) {
+  BANK = data.questions;
+  const box = $("bank"); box.innerHTML = "";
+  const rows = data.questions.filter((q) => q.source === "bank");
+  const t = document.createElement("table"); t.className = "histlist";
+  t.innerHTML = "<tr><th>Type</th><th>Level</th><th>Style</th><th>Question</th></tr>";
+  for (const q of rows) {
+    const tr = document.createElement("tr");
+    for (const v of [q.type, q.difficulty || "any", q.style || "any", q.question]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); }
+    t.append(tr);
+  }
+  box.append(t);
+  const lv = $("builtin-levers"); lv.innerHTML = "";
+  const t2 = document.createElement("table"); t2.className = "histlist";
+  t2.innerHTML = "<tr><th>Lever</th><th>Use when</th><th>Beginner</th><th>Intermediate</th><th>Advanced</th></tr>";
+  for (const l of data.levers) {
+    const tr = document.createElement("tr");
+    for (const v of [l.name, l.when, l.Beginner, l.Intermediate, l.Advanced]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); }
+    t2.append(tr);
+  }
+  lv.append(t2);
+}
+
+function populate(cfg) {
+  drawModels(cfg.models);
+  $("interviewer_name").value = cfg.interviewer_name; $("interviewer_role").value = cfg.interviewer_role;
+  fillSelect($("interview_type"), ["Any", ...TYPES], cfg.interview_type);
+  fillSelect($("difficulty"), LEVELS, cfg.difficulty);
+  fillSelect($("questioning_style"), STYLES, cfg.questioning_style);
+  $("max_questions").value = cfg.max_questions;
+  $("time_limit_min").value = cfg.time_limit_min;
+  $("use_builtin_bank").checked = cfg.use_builtin_bank !== false;
+  $("rules").value = cfg.rules.join("\n");
+  for (const name of ["questions", "levers", "frameworks", "examples"]) {
+    $(name).innerHTML = "";
+    cfg[name].forEach((v) => addCard(name, FIELDS[name], v));
+  }
+  refreshPreviewChoices();
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+
+$("use_builtin_bank").addEventListener("change", refreshPreviewChoices);
+$("add-question").addEventListener("click", () => addCard("questions", FIELDS.questions));
+$("add-lever").addEventListener("click", () => addCard("levers", FIELDS.levers));
+$("add-framework").addEventListener("click", () => addCard("frameworks", FIELDS.frameworks));
+$("add-example").addEventListener("click", () => addCard("examples", FIELDS.examples));
+$("questions").addEventListener("input", refreshPreviewChoices);
+
+$("save").addEventListener("click", async () => {
+  try { populate(await post("/api/config", collect())); setStatus("Saved. The next interview will use this."); }
+  catch (e) { setStatus(e.message, true); }
+});
+
+let resetArmed = false;
+$("reset").addEventListener("click", async () => {
+  if (!resetArmed) {                                         // two clicks, so it is never an accident
+    resetArmed = true; $("reset").textContent = "Click again to erase your changes";
+    setTimeout(() => { resetArmed = false; $("reset").textContent = "Reset to defaults"; }, 4000);
+    return;
+  }
+  resetArmed = false; $("reset").textContent = "Reset to defaults";
+  try { populate(await post("/api/config/reset", {})); setStatus("Reset to the built-in defaults."); }
+  catch (e) { setStatus(e.message, true); }
+});
+
+$("preview").addEventListener("click", async () => {
+  try {
+    const q = $("preview-q").value === "" ? null : JSON.parse($("preview-q").value);
+    const { prompt } = await post("/api/prompt", { config: collect(), q });
+    $("prompt").textContent = prompt; $("prompt").hidden = false;
+    setStatus("This is the exact text the interviewer model receives for that question (not saved).");
+  } catch (e) { setStatus(e.message, true); }
+});
+
+Promise.all([fetch("/api/providers").then((r) => r.json()), fetch("/api/bank").then((r) => r.json()), fetch("/api/config").then((r) => r.json())])
+  .then(([prov, bank, cfg]) => { PROVIDERS = prov; SKILLS = bank.skills; drawBank(bank); populate(cfg); })
+  .catch(() => setStatus("Could not load the config", true));
+</script>
+</body>
+</html>

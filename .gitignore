@@ -1,0 +1,13 @@
+# Never commit secrets or personal data
+.env
+*.key
+.venv/
+__pycache__/
+*.pyc
+
+# Your own interview recordings stay on your machine
+transcripts/
+
+# Player profiles and scores stay on your machine
+data/
+config.json

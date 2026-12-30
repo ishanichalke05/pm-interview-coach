@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>History - PM Interview Coach</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong>PM Interview Coach</strong>
+  <nav><a href="/">Interview</a><a class="active" href="/history">History</a><a href="/config">Configure</a></nav>
+</header>
+<main>
+  <h2>Your progress</h2>
+  <div class="badge" id="badge"></div>
+  <div id="trend"></div>
+  <div id="skills"></div>
+
+  <h2>All interviews</h2>
+  <p class="hint">Click an interview to see the transcript, your scores, the feedback and the model answer.</p>
+  <div id="list"></div>
+  <section id="detail" class="result" hidden></section>
+</main>
+<script src="/static/common.js"></script>
+<script>
+/* A simple line of your scores over time, drawn as SVG. */
+function trendChart(scores) {
+  const box = $("trend"); box.innerHTML = "";
+  if (scores.length < 2) { return; }
+  box.append(el("h3", "", "Score over your last " + scores.length + " graded interviews"));
+  const W = 560, H = 140, P = 24;
+  const svg = document.createElementNS(SVG, "svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "trend");
+  const x = (i) => P + i * (W - 2 * P) / (scores.length - 1), y = (v) => H - P - v / 100 * (H - 2 * P);
+  for (const [v, label] of [[50, "Intermediate"], [75, "Advanced"]]) {
+    const l = document.createElementNS(SVG, "line"); l.setAttribute("x1", P); l.setAttribute("x2", W - P); l.setAttribute("y1", y(v)); l.setAttribute("y2", y(v)); l.setAttribute("class", "gridl");
+    const t = document.createElementNS(SVG, "text"); t.setAttribute("x", W - P); t.setAttribute("y", y(v) - 3); t.setAttribute("text-anchor", "end"); t.setAttribute("class", "gridt"); t.textContent = label + " " + v;
+    svg.append(l, t);
+  }
+  const line = document.createElementNS(SVG, "polyline");
+  line.setAttribute("points", scores.map((v, i) => x(i) + "," + y(v)).join(" ")); line.setAttribute("class", "tline"); svg.append(line);
+  scores.forEach((v, i) => {
+    const c = document.createElementNS(SVG, "circle"); c.setAttribute("cx", x(i)); c.setAttribute("cy", y(v)); c.setAttribute("r", 4); c.setAttribute("class", "tdot");
+    const tt = document.createElementNS(SVG, "title"); tt.textContent = "Score " + v; c.append(tt); svg.append(c);
+  });
+  box.append(svg);
+}
+
+function badge(p) {
+  const b = $("badge"); b.innerHTML = ""; b.className = "badge";
+  if (p.level) b.dataset.level = p.level;
+  const av = el("div", "avatar"); av.append(ringEl(p.level ? p.stars / p.stars_needed : 0, 84, 6, null, "prog"), el("div", "face", LEVEL_ICON[p.level] || "\u2753"));
+  const info = el("div", "info"); info.append(el("p", "name", p.name));
+  const lv = el("div", ""); lv.append(el("span", "level", p.level || "Unrated")); if (p.level) lv.append(starsEl(p.stars, p.stars_needed, 99, false));
+  info.append(lv);
+  const chips = el("div", "chips"); chips.append(el("span", "chip", "\u26a1 " + p.points + " points"), el("span", "chip", p.interviews + " graded interviews"));
+  if (p.practice_count) chips.append(el("span", "chip", p.practice_count + " practice"));
+  if (p.streak > 0) chips.append(el("span", "chip", "\ud83d\udd25 " + p.streak + "-day streak"));
+  info.append(chips, el("p", "goal", p.goal)); b.append(av, info);
+}
+
+async function openOne(id) {
+  const r = await (await fetch("/api/history/" + encodeURIComponent(id))).json();
+  const box = $("detail"); box.innerHTML = ""; box.hidden = false;
+  box.append(el("h3", "", r.question || "Interview"));
+  const meta = el("div", "metaline");
+  [r.type, r.difficulty, r.date, r.practice ? "practice" : (r.level_before ? "level " + r.level_before : "placement"), r.timed ? "timed, " + mmss(r.duration_s || 0) : ""]
+    .filter(Boolean).forEach((t) => meta.append(el("span", "tag", t)));
+  box.append(meta);
+  if (r.score !== undefined && r.scores) {
+    const head = el("div", "scorehead"); const ring = el("div", "ring");
+    const num = el("div", "num"); num.append(el("span", "", String(r.score)), el("small", "", "out of 100"));
+    ring.append(ringEl(r.score / 100, 120, 11, scoreColor(r.score), "arc"), num);
+    const side = el("div", ""); side.append(el("div", "bandname", bandName(r.score)));
+    if (r.star_earned) side.append(el("span", "xp", "\u2b50 Star earned"));
+    head.append(ring, side); box.append(head);
+    box.append(el("h3", "", "How you did"));
+    dimBars(box, r.dimensions, r.scores, r.evidence);
+    if (r.strengths && r.strengths.length) box.append(el("p", "", "\ud83d\udcaa Strengths: " + r.strengths.join("; ")));
+    if (r.tip) box.append(el("p", "tipbox", "\ud83d\udca1 Try next time: " + r.tip));
+    modelAnswer(box, r.model_answer);
+  }
+  box.append(el("h3", "", "Transcript"));
+  const tr = el("div", "transcript");
+  (r.transcript || []).forEach((m) => {
+    const d = el("div", "msg " + m.role); d.append(el("span", "who", m.role === "assistant" ? "Interviewer" : "You"), el("p", "", m.content)); tr.append(d);
+  });
+  if (!(r.transcript || []).length) tr.append(el("p", "hint", "The full transcript was not stored for this older interview. It is in transcripts/interviews.json."));
+  box.append(tr);
+  box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function load() {
+  const h = await (await fetch("/api/history")).json();
+  if (!h.exists) { $("badge").className = "badge plain"; $("badge").append(el("div", "hint", "No profile yet. Go to the Interview page and enter your name.")); return; }
+  badge(h.profile); trendChart(h.profile.scores); skillsPanel($("skills"), h.profile);
+  const list = $("list"); list.innerHTML = "";
+  if (!h.items.length) { list.append(el("p", "hint", "No interviews yet.")); return; }
+  const table = el("table", "histlist");
+  const head = el("tr"); ["When", "Question", "Type", "Score", ""].forEach((t) => head.append(el("th", "", t))); table.append(head);
+  for (const it of h.items) {
+    const tr = el("tr", "click");
+    tr.append(el("td", "", it.date), el("td", "", it.question.slice(0, 90)), el("td", "", it.type || ""),
+              el("td", "", it.score === null || it.score === undefined ? "-" : String(it.score) + (it.star_earned ? " \u2b50" : "")),
+              el("td", "", it.practice ? "practice" : ""));
+    tr.tabIndex = 0;
+    tr.addEventListener("click", () => openOne(it.id));
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") openOne(it.id); });
+    table.append(tr);
+  }
+  list.append(table);
+}
+load();
+</script>
+</body>
+</html>
