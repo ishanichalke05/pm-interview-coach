@@ -8,6 +8,7 @@ The sample content is made up for practice. "Zesty" is a fictional app.
 import json
 from pathlib import Path
 
+import llm
 from scoring import DIM_KEYS as _DIM_KEYS
 
 PATH = Path(__file__).parent / "config.json"
@@ -16,8 +17,7 @@ STYLES = ("Low", "Medium", "High")
 ZESTY_INTRO = "Zesty is a made-up food delivery app, used here for practice only."
 
 DEFAULTS = {
-    "models": {"chat": {"provider": "anthropic", "model": "claude-sonnet-4-6", "base_url": ""},
-               "judge": {"provider": "anthropic", "model": "claude-sonnet-4-6", "base_url": ""}},
+    "models": {"chat": dict(llm.DEFAULT_SETTING), "judge": dict(llm.DEFAULT_SETTING)},
     "interviewer_name": "Maya",
     "interviewer_role": "senior product manager",
     "interview_type": "Any",
@@ -149,7 +149,7 @@ def _models(raw):
         m = raw.get(role) if isinstance(raw.get(role), dict) else {}
         prov = _s(m.get("provider"), 20)
         if prov not in llm.PROVIDERS:
-            prov = "anthropic"
+            prov = llm.DEFAULT_PROVIDER
         model = _s(m.get("model"), 120) or llm.PROVIDERS[prov]["model"]
         url = _s(m.get("base_url"), 200)
         out[role] = {"provider": prov, "model": model, "base_url": url if url.startswith(("http://", "https://")) else ""}

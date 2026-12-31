@@ -1,6 +1,6 @@
 # PM Interview Coach
 
-A mock product-management interviewer you can talk to. It asks a realistic case question, probes your answers
+A practice product-management interviewer you can talk to. It asks a realistic case question, probes your answers
 like a real interviewer, grades you against a rubric that changes by question type, shows you a private model
 answer, and keeps a personal history so you can see yourself improve.
 
@@ -31,36 +31,32 @@ It runs on your own computer. Your key stays on the server side and your data st
 
 ![Result](docs/img/03-result.png)
 
-## Run it (Windows PowerShell)
+## Run it
+
+You need Python and Git. In PowerShell:
 
 ```powershell
-cd interview-coach
-py -m pip install -r requirements.txt
-
-py app.py --mock        # free test with canned replies, no key needed
+git clone https://github.com/ishanichalke05/pm-interview-coach.git
+cd pm-interview-coach
+py start.py
 ```
 
-Open http://127.0.0.1:5000. For the real thing, set a key in the same terminal, then start without `--mock`:
+That's it. It installs what's missing, asks which model you want, asks for your key (typed hidden, never saved to a
+file), and opens the app in your browser.
 
-```powershell
-$env:ANTHROPIC_API_KEY = "paste-your-key-here"
-py app.py
-```
+**Which key?**
 
-Never put a key in a file or in chat. The app only reads it from the environment.
-
-## Model options
-
-| Provider | Key variable | Notes |
+| Choice | Cost | Get a key |
 |---|---|---|
-| Claude (Anthropic) | `ANTHROPIC_API_KEY` | default |
-| Grok (xAI) | `XAI_API_KEY` | type the model name |
-| Groq / OpenRouter | `GROQ_API_KEY` / `OPENROUTER_API_KEY` | open-source models |
-| Local Ollama | none | runs on your machine |
-| Other OpenAI-compatible URL | `CUSTOM_LLM_API_KEY` (optional) | LM Studio, vLLM, your server |
+| 1. Groq (open-source models) | **Free** | https://console.groq.com/keys |
+| 2. Claude (Anthropic) | Paid, best grading | https://console.anthropic.com/settings/keys |
 
-Use **Test this model** on the Configure page first. Smaller open models follow scoring rules less reliably, so
-a strong model is best for the *grader*.
+The free model works well for interviews; grading is a little less reliable than with Claude.
+Next time, run `py start.py` again and paste your key again (it is not stored anywhere).
+
+Other models (Grok, OpenRouter, a local Ollama model, any OpenAI-compatible URL) can be set on the **Configure** page.
+
+![Result](docs/img/03-result.png)
 
 ## The rubric
 
@@ -88,6 +84,16 @@ A star needs a score (40 / 62 / 82 by level) **and** minimum skills: Beginner ne
 skill of the type at 3+; Intermediate adds prioritisation and metrics at 3+ with nothing below 2; Advanced adds
 trade-offs at 4+. Three stars promote you. The first 3 interviews are a provisional placement.
 
+## Public demo (optional)
+
+The app can run as a free public demo: visitors get a few real AI interviews on a free open-source model (via Groq),
+each with their own private profile, then are pointed to this repo to run their own copy.
+
+Set these on the host (see `render.yaml`): `DEMO=1`, `GROQ_API_KEY` (enter it in the host's dashboard, never in a file),
+`DEMO_MODEL`, and optionally `DEMO_MAX_INTERVIEWS` (default 3 per visitor), `DEMO_DAILY_CAP` (default 100 per day
+for the whole site). In demo mode the Configure page is closed, visitor data is deleted after 3 days, and the
+interviewer and grader both use the free model. Your normal local copy is unaffected: demo mode is off unless `DEMO=1`.
+
 ## Where things are saved
 
 - `data/players.json`: your profile and every interview's details.
@@ -100,8 +106,8 @@ All three are in `.gitignore`. Delete them to start fresh.
 
 ```powershell
 py tests/test_rules.py     # scoring, bank, levers, prompts
-py tests/test_api.py       # server flows, mock and faked model
-py tests/test_ui.py        # browser test, needs: pip install playwright, and `py app.py --mock` running
+py tests/test_api.py       # server flows with a faked model
+py tests/test_demo.py      # public demo mode: limits, private data, closed settings
 py scripts/check_repo.py   # before pushing to GitHub: scans for keys and personal data
 ```
 
@@ -116,6 +122,7 @@ levers.py           interviewer levers by level
 prompt_builder.py   builds the interviewer prompt
 players.py          profile, history, skill stats
 config_store.py     Configure settings
+demo.py             public demo mode (off by default)
 llm.py              model providers
 static/             pages (interview, history, configure)
 tests/  scripts/  docs/

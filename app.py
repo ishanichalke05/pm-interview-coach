@@ -15,9 +15,10 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, redirect, request, send_from_directory
 
 import config_store
+import demo
 import grader
 import levers
 import llm
@@ -38,20 +39,56 @@ def today():
     return datetime.now().date().isoformat()
 
 
+# ---------- public demo mode (off unless DEMO=1 is set on the host) ----------
+CLOSED_IN_DEMO = {"/config", "/api/config/reset", "/api/model_test", "/api/prompt"}
+
+
+@app.before_request
+def demo_gate():
+    if not demo.ENABLED:
+        return None
+    demo.start_request()
+    if request.path in CLOSED_IN_DEMO or (request.path == "/api/config" and request.method != "GET"):
+        if request.path == "/config":
+            return redirect("/")
+        return jsonify({"error": "Settings are closed in the public demo."}), 403
+    return None
+
+
+@app.after_request
+def demo_cookie(resp):
+    return demo.finish_response(resp) if demo.ENABLED else resp
+
+
+@app.get("/api/demo")
+def api_demo():
+    if not demo.ENABLED:
+        return jsonify({"enabled": False})
+    p = players.current()
+    return jsonify({"enabled": True, "max": demo.MAX_INTERVIEWS, "left": demo.left_for(p), "has_profile": bool(p), "repo": demo.REPO_URL})
+
+
+def page(name):
+    if not demo.ENABLED:
+        return send_from_directory("static", name)
+    html = (BASE / "static" / name).read_text(encoding="utf-8").replace("</body>", '<script src="/static/demo.js"></script></body>')
+    return Response(html, mimetype="text/html")
+
+
 # ---------- pages ----------
 @app.get("/")
 def page_interview():
-    return send_from_directory("static", "index.html")
+    return page("index.html")
 
 
 @app.get("/config")
 def page_config():
-    return send_from_directory("static", "config.html")
+    return page("config.html")
 
 
 @app.get("/history")
 def page_history():
-    return send_from_directory("static", "history.html")
+    return page("history.html")
 
 
 # ---------- config API ----------
@@ -176,6 +213,15 @@ def chat():
         return jsonify({"error": "Invalid conversation history"}), 400
     cfg = config_store.load()
     profile = players.current()
+    if demo.ENABLED:
+        msg = demo.check_chat_rate()
+        if not msg and not history:                           # first turn of a new interview: count it
+            ok, msg = demo.try_start(profile)
+            if ok:
+                players.save_profile(profile)
+                msg = None
+        if msg:
+            return jsonify({"error": msg}), 429
     level = profile["level"] if profile else None             # None before the first (placement) interview
     questions = question_bank.pool(cfg)
     q = question_bank.find(questions, body.get("q"))
@@ -198,7 +244,7 @@ def chat():
             messages = [{"role": "user", "content": START_CUE}] + history
             reply = llm.call_claude(render(cfg, q, level, hint), messages, temperature=0.5, max_tokens=300)
     except Exception as e:
-        return jsonify({"error": str(e)}), 502
+        return jsonify({"error": demo.friendly_error(e) if demo.ENABLED else str(e)}), 502
     meta = {"type": q["type"], "difficulty": q["difficulty"], "style": q["style"], "aimed_at": aimed} if q else {}
     return jsonify({"reply": reply, "q": q["id"] if q else None, "level": level, "meta": meta})
 
@@ -213,6 +259,8 @@ def store_transcript(history, q, who):
         "player": who or "",
         "transcript": "\n".join(lines),
     }
+    if demo.ENABLED:                                       # visitors' answers are kept only in their own small profile file
+        return entry, 1
     TRANSCRIPTS.parent.mkdir(exist_ok=True)
     existing = []
     if TRANSCRIPTS.exists():

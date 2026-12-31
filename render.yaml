@@ -1,0 +1,19 @@
+# Render deploy settings for the public demo. The key is NOT here: you enter GROQ_API_KEY in Render's dashboard.
+services:
+  - type: web
+    name: pm-interview-coach-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    envVars:
+      - key: DEMO
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: DEMO_MODEL
+        value: llama-3.3-70b-versatile
+      - key: DEMO_MAX_INTERVIEWS
+        value: "3"
+      - key: GROQ_API_KEY
+        sync: false

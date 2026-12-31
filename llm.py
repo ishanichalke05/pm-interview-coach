@@ -24,7 +24,7 @@ PROVIDERS = {
     "xai": {"label": "Grok (xAI)", "kind": "openai", "base": "https://api.x.ai/v1",
             "key_env": "XAI_API_KEY", "model": ""},
     "groq": {"label": "Groq (hosts open-source models)", "kind": "openai", "base": "https://api.groq.com/openai/v1",
-             "key_env": "GROQ_API_KEY", "model": ""},
+             "key_env": "GROQ_API_KEY", "model": "llama-3.3-70b-versatile"},
     "openrouter": {"label": "OpenRouter (many models, one key)", "kind": "openai", "base": "https://openrouter.ai/api/v1",
                    "key_env": "OPENROUTER_API_KEY", "model": ""},
     "ollama": {"label": "Local open-source model (Ollama)", "kind": "openai", "base": "http://localhost:11434/v1",
@@ -32,7 +32,9 @@ PROVIDERS = {
     "custom": {"label": "Other OpenAI-compatible URL", "kind": "openai", "base": "",
                "key_env": "CUSTOM_LLM_API_KEY", "model": ""},
 }
-DEFAULT_SETTING = {"provider": "anthropic", "model": "claude-sonnet-4-6", "base_url": ""}
+# The free Groq model is the default. start.py sets COACH_PROVIDER=anthropic if you choose Claude.
+DEFAULT_PROVIDER = os.environ.get("COACH_PROVIDER") if os.environ.get("COACH_PROVIDER") in PROVIDERS else "groq"
+DEFAULT_SETTING = {"provider": DEFAULT_PROVIDER, "model": PROVIDERS[DEFAULT_PROVIDER]["model"], "base_url": ""}
 
 
 def provider_list():
@@ -44,6 +46,9 @@ def provider_list():
 
 
 def setting_for(role):
+    import demo
+    if demo.ENABLED:                         # public demo: always the free Groq model, visitors cannot change it
+        return dict(demo.SETTING)
     import config_store                      # imported here to avoid a circular import
     models = config_store.load().get("models", {})
     return models.get(role) or dict(DEFAULT_SETTING)

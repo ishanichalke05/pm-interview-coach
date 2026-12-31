@@ -17,10 +17,17 @@ PATH = Path(__file__).parent / "data" / "players.json"
 
 
 # ---------- storage ----------
+def _path():
+    """The normal single-user file, or (public demo only) this visitor's own file."""
+    import demo
+    return demo.players_path() or PATH
+
+
 def _load_all():
-    if PATH.exists():
+    path = _path()
+    if path.exists():
         try:
-            data = json.loads(PATH.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict) and isinstance(data.get("players"), dict):
                 return data
         except (OSError, json.JSONDecodeError):
@@ -29,8 +36,9 @@ def _load_all():
 
 
 def _save_all(data):
-    PATH.parent.mkdir(exist_ok=True)
-    PATH.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    path = _path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def clean_name(raw):
