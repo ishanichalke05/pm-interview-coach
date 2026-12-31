@@ -52,9 +52,9 @@ def offer_offline_listening():
 
 def choose():
     # If a key is already set in this terminal, just use it.
-    for _, (prov, env, _label, _url) in CHOICES.items():
+    for _, (prov, env, label, _url) in CHOICES.items():
         if os.environ.get(env, "").strip():
-            print(f"Using the {env} already set in this terminal.")
+            print(f"Using the {env} already set in this terminal ({label}). To pick a different model, open a new terminal window.")
             return prov
     print("\nWhich model do you want to use?")
     for k, (_, _, label, _) in CHOICES.items():
@@ -76,9 +76,37 @@ def choose():
     return prov
 
 
+def fix_saved_models(prov):
+    """A model saved on the Configure page overrides the default. If it points at a provider whose key is not set
+    in this terminal, switch it to the provider chosen here, so you never get 'GROQ_API_KEY is not set'."""
+    import json
+    import llm
+    path = HERE / "config.json"
+    if not path.exists():
+        return
+    try:
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    changed = False
+    for role in ("chat", "judge"):
+        m = (cfg.get("models") or {}).get(role)
+        if not isinstance(m, dict):
+            continue
+        env = llm.PROVIDERS.get(m.get("provider"), {}).get("key_env")
+        if env and not os.environ.get(env, "").strip() and m.get("provider") != prov:
+            cfg["models"][role] = {"provider": prov, "model": llm.PROVIDERS[prov]["model"], "base_url": ""}
+            changed = True
+    if changed:
+        path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        print("Your saved model pointed at a provider with no key here, so it was switched to " + llm.PROVIDERS[prov]["label"] + ".")
+
+
 def main():
     install_if_needed()
-    os.environ["COACH_PROVIDER"] = choose()          # must be set before the app loads
+    prov = choose()
+    os.environ["COACH_PROVIDER"] = prov              # must be set before the app loads
+    fix_saved_models(prov)
     offer_offline_listening()
     import app
     import llm
