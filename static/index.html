@@ -82,15 +82,6 @@
   <div class="options">
     <div>
       <label class="inline"><input type="checkbox" id="speakReplies" checked>Speak the interviewer's replies aloud</label>
-      <label for="vmode">Voice interview: when I pause</label>
-      <select id="vmode">
-        <option value="ask" selected>Ask me if I am done (best for thinking pauses)</option>
-        <option value="auto">Reply by itself after a silence</option>
-      </select>
-      <label for="vsilence">Voice interview: silence before it replies (hands-free option)</label>
-      <select id="vsilence">
-        <option value="4">4 seconds</option><option value="5">5 seconds</option><option value="7" selected>7 seconds</option><option value="10">10 seconds</option>
-      </select>
       <label for="vvoice">Interviewer's voice</label>
       <select id="vvoice"><option value="">Automatic</option></select>
       <label class="inline"><input type="checkbox" id="autoSend" checked>Send my answer when I stop speaking</label>
@@ -449,7 +440,7 @@ function finishListening() {
 micBtn.addEventListener("click", () => { listening ? stopListening() : startListening(); });
 
 // ---------- the interview flow ----------
-let mode = "voice", maxQuestions = 8;
+let mode = "voice", maxQuestions = 8, qType = "";
 
 function pushReply(reply) {
   history.push({ role: "assistant", content: reply });
@@ -542,6 +533,7 @@ async function beginInterview() {
     const r = await post("/api/chat", { history: [], qtype: $("qtype").value, focus: $("focusSkill").checked, timed: timedRun, elapsed_s: 0 });
     qId = r.q;
     const m = r.meta || {};
+    qType = m.type || "";
     const meta = [m.type, m.difficulty && (m.difficulty + " question"), m.aimed_at && "aimed at your weakest skill"].filter(Boolean).join(" \u00b7 ");
     $("meta").textContent = meta; $("vmeta").textContent = meta;
     setStatus(r.level ? "Interview level: " + r.level + "." : "Placement interview: this sets your starting level.");
@@ -628,6 +620,7 @@ endBtn.addEventListener("click", () => endInterview("user"));
 // ----- voice interview wiring -----
 Voice.hooks = {
   name: () => interviewer,
+  thinkMinutes: () => ({ "Product design": 3, "Product strategy": 3, "Metrics and execution": 3, "Behavioral": 2, "Estimation": 2 }[qType] || 2),
   submit: sendAnswer,
   lastReply: () => { const m = [...history].reverse().find((x) => x.role === "assistant"); return m ? m.content : ""; },
   isLast: () => history.filter((m) => m.role === "assistant").length > maxQuestions,
@@ -645,7 +638,7 @@ $("voiceHint").textContent = SR
   : "Speech input needs Chrome or Edge. You can still type your answers.";
 if (synth && synth.getVoices) synth.getVoices();   // some browsers load their voice list lazily
 // remember voice choices between visits
-for (const id of ["vmode", "vsilence", "lang", "silence"]) {
+for (const id of ["lang", "silence"]) {
   const saved = localStorage.getItem("coach_" + id);
   if (saved && [...$(id).options].some((o) => o.value === saved)) $(id).value = saved;
   $(id).addEventListener("change", () => localStorage.setItem("coach_" + id, $(id).value));

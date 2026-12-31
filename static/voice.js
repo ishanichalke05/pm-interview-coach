@@ -17,9 +17,8 @@ const Voice = (() => {
 
   // ---------- settings ----------
   const cfg = () => ({
-    mode: (g("vmode") && g("vmode").value) || "ask",                                 // "ask" or "auto"
-    silence: Number(params.get("silence")) || Number((g("vsilence") && g("vsilence").value) || 7),   // seconds, for auto mode
-    checkin: Number(params.get("checkin")) || 10,                                    // seconds of quiet before we ask
+    checkin: Number(params.get("checkin")) || 10,                                    // seconds of quiet before we ask if you are done
+    thinkScale: params.get("thinkmin") ? Number(params.get("thinkmin")) : 0,         // tests only: overrides the thinking-time length (minutes)
     lang: g("lang") ? g("lang").value : "en-IN",
     voice: g("vvoice") ? g("vvoice").value : "",
   });
@@ -36,7 +35,8 @@ const Voice = (() => {
     }
     return caps;
   }
-  const supported = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && (caps.stt === "whisper" ? typeof MediaRecorder !== "undefined" : !!SR);
+  const serverSTT = () => caps.stt === "whisper" || caps.stt === "local";
+  const supported = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && (serverSTT() ? typeof MediaRecorder !== "undefined" : !!SR);
 
   // ---------- microphone ----------
   async function openMic() {
@@ -125,14 +125,21 @@ const Voice = (() => {
       synth.speak(u);
     });
   }
-  async function say(text) {
-    const my = token; lastReply = text;
+  async function say(text, keepLast) {
+    const my = token; if (!keepLast) lastReply = text;
     ui("speaking", g("vwho").textContent + " is speaking", "");
     if (caps.tts === "edge" && !ttsBroken && g("speakReplies").checked) {
       try { await speakEdge(text, my); return; }
       catch (e) { if (my !== token) return; ttsBroken = true; cancelSpeech(); }      // fall back to the browser voice from now on
     }
     if (my === token) await speakBrowser(text, my);
+  }
+
+  // ---------- "let me think" ----------
+  const THINK = /\b(let me think|give me (a |some |just a )?(moment|minute|second|sec|time|bit)|need (a |some )?(moment|minute|second|time)|take (a |some )?(moment|minute|second|time)|get back to you|bear with me|hold on|one (moment|second|minute)|just a (sec|second|moment|minute)|(i will|i'll|will|let me) think)\b/i;
+  function looksLikeThinkRequest(text) {
+    const words = text.trim().split(/\s+/).length;
+    return words <= 16 && THINK.test(text);              // short, so a real answer that happens to say "let me think" is not caught
   }
 
   // ---------- you speak ----------
@@ -143,12 +150,12 @@ const Voice = (() => {
     return data.text || "";
   }
 
-  async function listen(note) {
+  async function listen(note, thinkMs) {
     const my = ++token;
     ui("listening", "Your turn. Speak whenever you are ready.", note || "");
     try { await openMic(); } catch (e) { ui("error", "The microphone is blocked", "Allow it in the address bar, or switch to chat."); showRetry(() => listen()); return; }
     const c = cfg();
-    const whisper = caps.stt === "whisper";
+    const whisper = serverSTT();
     let recorder = null, chunks = [], sr = null, srFinal = "", srInterim = "";
     if (whisper) {
       const mimes = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
@@ -165,7 +172,8 @@ const Voice = (() => {
 
     // Voice activity: what counts as "talking" is learnt from the room's own noise level.
     const t0 = Date.now(); let voicedMs = 0, spoke = false, lastVoice = t0, holdUntil = 0;
-    let asked = false, waitingForYou = false, lastTick = t0;
+    let asked = false, waitingForYou = false, lastTick = t0, thinkUntil = thinkMs ? t0 + thinkMs : 0;
+    if (thinkMs) g("vstate").textContent = "Take your time. I am waiting.";
     let timer = null;
     const done = (why) => { clearInterval(timer); if (loopTimer === timer) loopTimer = null; finish(why); };
     const releaseHooks = () => { g("vdone").onclick = g("vmoment").onclick = g("vcheckyes").onclick = g("vcheckno").onclick = null; };
@@ -181,7 +189,7 @@ const Voice = (() => {
           try { recorder.stop(); } catch (e) { /* already stopped */ }
           await stopped;
           if (my !== token) return;
-          if (why === "move-on" || !spoke) text = "";
+          if (why === "move-on" || why === "think-ended" || !spoke) text = "";
           else text = await transcribe(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
         } else if (sr) {
           sr.onend = null; try { sr.stop(); } catch (e) { /* ignore */ }
@@ -195,9 +203,22 @@ const Voice = (() => {
         return;
       }
       if (my !== token) return;
+      if (why === "think-ended") {
+        ui("speaking", g("vwho").textContent + " is speaking", "");
+        await say("Your thinking time is up. Are you ready to share your thoughts?", true);
+        if (my === token) listen();
+        return;
+      }
       if (why === "move-on") text = "I am not sure how to approach this. Could you give me a small hint, or move on to the next part?";
       if (!text) { listen("I did not catch that. Please say it again."); return; }
       g("vcap").textContent = "You said: " + text;
+      if (hooks.thinkMinutes && looksLikeThinkRequest(text)) {              // not an answer: give them time, do not send it to the interviewer
+        const mins = cfg().thinkScale || hooks.thinkMinutes();
+        const label = mins >= 1 ? (mins === 1 ? "a minute" : Math.round(mins) + " minutes") : "a little while";
+        await say("Sure, take your time. I will wait about " + label + ", and then check in.", true);
+        if (my === token) listen("Thinking time: about " + label + ". Start speaking whenever you are ready.", mins * 60000);
+        return;
+      }
       const res = await hooks.submit(text);
       if (my !== token) return;
       if (!res.ok) { ui("error", "Something went wrong", res.error); showRetry(async () => { const again = await hooks.submit(text); if (again.ok) { await after(again.reply); } else { ui("error", "Something went wrong", again.error); } }, true); return; }
@@ -218,21 +239,22 @@ const Voice = (() => {
       g("voice").style.setProperty("--lvl", Math.min(1, l * 9).toFixed(2));
       if (l > thr) {
         voicedMs += now - lastTick; lastVoice = now;
-        if (!spoke && voicedMs >= 300) spoke = true;
+        if (!spoke && voicedMs >= 300) { spoke = true; thinkUntil = 0; setRing(0); }     // you started talking: thinking time is over
         if (spoke) { g("vcheck").hidden = true; asked = false; waitingForYou = false; setRing(0); }
       }
       lastTick = now;
       if (now - t0 > 180000) { done("long"); return; }                      // 3 minutes is the longest single answer
       const quiet = (now - lastVoice) / 1000;
+      if (thinkUntil) {                                                     // you asked for time to think
+        if (now < thinkUntil) { setRing((now - t0) / thinkMs); return; }
+        thinkUntil = 0; done("think-ended"); return;
+      }
       if (now < holdUntil) return;                                          // "Give me a moment"
       if (!spoke) {                                                         // you have not started yet: never cut you off
         if (!waitingForYou && !asked && (now - t0) / 1000 >= c.checkin + 0.45) { asked = true; showCheck("start"); }
         return;
       }
-      if (c.mode === "auto") {                                              // hands-free: reply after N seconds of silence
-        setRing(quiet / c.silence);
-        if (quiet >= c.silence) done("silence");
-      } else if (!waitingForYou && !asked) {                                // "Ask me" mode: a long pause is only a question
+      if (!waitingForYou && !asked) {                                       // a long pause is only a question, never the end of your turn
         setRing(quiet / c.checkin);
         if (quiet >= c.checkin) { asked = true; showCheck("after"); }
       }

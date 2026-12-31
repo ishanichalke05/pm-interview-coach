@@ -16,6 +16,25 @@ check("voice list is offered with natural voices", caps["tts"] == "edge" and len
 os.environ.pop("GROQ_API_KEY"); check("no key means the browser listens instead", c.get("/api/voice_caps").get_json()["stt"] == "browser")
 os.environ["GROQ_API_KEY"] = "test-not-a-real-key"
 
+# offline Whisper (faster-whisper) on this computer: used when there is no Groq key
+class Seg:
+    def __init__(s, t): s.text = t
+class FakeModel:
+    def transcribe(s, f, **kw): FakeModel.kw = kw; return [Seg(" I would start "), Seg("with commuters. ")], None
+voice._local_available = lambda: True
+voice._local_model = lambda: FakeModel()
+os.environ.pop("GROQ_API_KEY")
+check("no Groq key but offline Whisper installed: it listens locally", c.get("/api/voice_caps").get_json()["stt"] == "local")
+r = c.post("/api/transcribe?lang=hi-IN", data=b"x" * 5000, headers={"Content-Type": "audio/webm"})
+check("offline Whisper transcribes without any key", r.status_code == 200 and r.get_json()["text"] == "I would start with commuters." and FakeModel.kw["language"] == "hi" and FakeModel.kw["vad_filter"], r.get_json())
+voice._local_available = lambda: False
+check("neither key nor offline Whisper: the browser listens", c.get("/api/voice_caps").get_json()["stt"] == "browser")
+check("and the transcribe endpoint says so clearly", c.post("/api/transcribe", data=b"x" * 100, headers={"Content-Type": "audio/webm"}).status_code == 502)
+voice._local_available = lambda: True
+os.environ["GROQ_API_KEY"] = "test-not-a-real-key"; os.environ["COACH_STT"] = "local"
+check("COACH_STT=local prefers offline even with a key", c.get("/api/voice_caps").get_json()["stt"] == "local")
+os.environ.pop("COACH_STT"); voice._local_available = lambda: False
+
 calls = []
 class R:
     def __init__(s, text="  I would start with commuters.  ", code=200): s.status_code = code; s._t = text; s.text = text

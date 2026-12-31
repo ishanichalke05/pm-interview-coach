@@ -404,4 +404,5 @@ if __name__ == "__main__":
     mode = "MOCK mode (no API calls, fake grader)" if llm.MOCK else ("live mode. Interviewer: " + llm.describe("chat") + ". Judge: " + llm.describe("judge"))
     print(f"PM Interview Coach running in {mode}")
     print("Open http://127.0.0.1:5000 in Chrome or Edge. Press Ctrl+C to stop.")
+    voice.warm()
     app.run(host="127.0.0.1", port=5000, debug=False)   # 127.0.0.1 = only this computer can reach it

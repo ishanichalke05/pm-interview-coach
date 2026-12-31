@@ -29,6 +29,27 @@ def install_if_needed():
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "-r", str(HERE / "requirements.txt")])
 
 
+def offer_offline_listening():
+    """Voice without any key: Whisper running on this computer. Asked once; the answer is remembered in data/."""
+    marker = HERE / "data" / ".asked_offline_listening"
+    try:
+        import importlib.util
+        if marker.exists() or os.environ.get("GROQ_API_KEY", "").strip() or importlib.util.find_spec("faster_whisper"):
+            return
+    except Exception:
+        return
+    print("\nFor voice interviews, the free offline listening (Whisper on your computer, no key, about 300 MB) is more accurate")
+    print("than your browser's listening. Without it, Chrome/Edge listening is used.")
+    ans = input("Install it now? [y/N]: ").strip().lower()
+    marker.parent.mkdir(exist_ok=True); marker.write_text("asked", encoding="utf-8")
+    if ans == "y":
+        try:
+            subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "faster-whisper"])
+            print("Installed. The first voice interview downloads the listening model (about 150 MB).")
+        except subprocess.CalledProcessError:
+            print("Could not install it. The browser's listening will be used instead.")
+
+
 def choose():
     # If a key is already set in this terminal, just use it.
     for _, (prov, env, _label, _url) in CHOICES.items():
@@ -58,10 +79,13 @@ def choose():
 def main():
     install_if_needed()
     os.environ["COACH_PROVIDER"] = choose()          # must be set before the app loads
+    offer_offline_listening()
     import app
     import llm
     print(f"\nPM Interview Coach is starting with: {llm.describe('chat')}")
     print("Opening http://127.0.0.1:5000 in your browser. Press Ctrl+C in this window to stop.\n")
+    import voice
+    voice.warm()
     threading.Timer(1.5, lambda: webbrowser.open("http://127.0.0.1:5000")).start()
     app.app.run(host="127.0.0.1", port=5000, debug=False)
 

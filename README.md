@@ -26,9 +26,11 @@ It runs on your own computer. Your key stays on the server side and your data st
 - **Two ways to interview:** a **voice interview** (a full-screen call: the interviewer speaks, you answer out loud,
   no chat box) or the **chat interview** for quiet places. Both start from a simple start screen with a microphone check.
 - **Pauses to think are respected.** The voice interview never cuts you off: if you go quiet for 10 seconds it only
-  *asks* whether you are done. You can also switch to a hands-free mode that replies after 4 to 10 seconds of silence.
-- **Natural voices and accurate listening:** natural neural voices (free, via `edge-tts`) and Whisper speech recognition
-  (free with a Groq key). Without them, it falls back to your browser's built-in voice and recognition.
+  *asks* whether you are done. Say "let me think for a bit" and the interviewer says "sure, take your time", waits
+  2 to 3 minutes (depending on the question type), then checks in.
+- **Natural voices and accurate listening:** natural neural voices (free, via `edge-tts`) and Whisper speech recognition,
+  either free offline on your own computer (no key) or through a free Groq key. Without them, your browser's own
+  voice and recognition are used.
 - **One personal profile.** Every interview (transcript, scores, evidence, tip, model answer) is saved and
   can be reopened on the History page. Practice-only interviews are graded and saved but do not change your level.
 - **Your choice of model:** Claude, Grok, Groq, OpenRouter, local Ollama or any OpenAI-compatible URL. The
@@ -69,14 +71,21 @@ Choose **Voice interview** on the start screen, allow the microphone, and say "h
 
 - The orb shows whose turn it is: blue when the interviewer speaks, green when it is your turn, amber while it thinks.
 - Take your time. Silence before you start never ends your turn; after 10 seconds you get a gentle "still thinking?" prompt.
+- Say something like "let me think for a minute" and the interviewer waits (2 to 3 minutes by question type), then asks if you are ready.
 - After you have spoken, a long pause only asks "Are you done?". Say more and the question goes away. Press **Space** or
   **I'm done answering** to send at once, or **Give me a moment** for a minute of quiet.
 - **Switch to chat** at any time. The full transcript is shown after the interview and saved on the History page.
 - Use headphones if you can: it stops the interviewer's voice reaching your microphone.
 
-Settings at the bottom of the page: interviewer voice, "ask me" or "reply by itself" mode, and the silence length.
-For the most accurate listening, set a free Groq key (`py start.py` asks for it) and your audio is transcribed with
-Whisper. Otherwise Chrome or Edge do it (they send audio to their own cloud, so use practice content only).
+**How your voice is listened to (best to simplest):**
+
+| Option | Key? | How |
+|---|---|---|
+| Whisper on your computer | none | `py start.py` offers to install it (about 300 MB, plus a 150 MB model on first use). Private and accurate. |
+| Whisper on Groq | free Groq key | `py start.py` asks for it, or set `GROQ_API_KEY`. Audio goes to Groq. |
+| Your browser (Chrome/Edge) | none | The default if neither is set up. Audio goes to the browser's cloud, so use practice content only. |
+
+The only voice setting on the page is the interviewer's voice (and the language).
 The natural voices use the unofficial `edge-tts` package; if it is unavailable the app falls back to the browser voice.
 
 ## The rubric

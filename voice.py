@@ -9,7 +9,10 @@ voice.py - the server side of voice interviews.
 Your key is read from the environment by name and never leaves this server.
 """
 import asyncio
+import importlib.util
+import io
 import os
+import threading
 
 import requests
 
@@ -41,16 +44,61 @@ def _edge_available():
         return False
 
 
+def _local_available():
+    return importlib.util.find_spec("faster_whisper") is not None
+
+
+def stt_kind():
+    """whisper = Groq's Whisper (free key), local = Whisper running on this computer (free, no key), browser = Chrome/Edge."""
+    choice = os.environ.get("COACH_STT", "")
+    if choice == "browser":
+        return "browser"
+    if choice != "local" and os.environ.get("GROQ_API_KEY", "").strip():
+        return "whisper"
+    return "local" if _local_available() else "browser"
+
+
 def caps():
     """What this install can do. The page uses it to choose between the good and the fallback path."""
     if demo.ENABLED:                      # the public demo uses the visitor's own browser for voice, so it costs nothing
         return {"stt": "browser", "tts": "browser", "voices": []}
-    stt = "whisper" if os.environ.get("GROQ_API_KEY", "").strip() and os.environ.get("COACH_STT") != "browser" else "browser"
+    stt = stt_kind()
     tts = "edge" if _edge_available() and os.environ.get("COACH_TTS") != "browser" else "browser"
     return {"stt": stt, "tts": tts, "voices": [{"id": i, "label": l} for i, l in VOICES] if tts == "edge" else []}
 
 
+_local = {"model": None}
+_local_lock = threading.Lock()
+
+
+def _local_model():
+    from faster_whisper import WhisperModel          # downloads the model once (about 150 MB for "base"), then works offline
+    with _local_lock:
+        if _local["model"] is None:
+            _local["model"] = WhisperModel(os.environ.get("WHISPER_LOCAL_MODEL", "base"), device="cpu", compute_type="int8")
+        return _local["model"]
+
+
+def warm():
+    """Load the offline listening model in the background at start-up, so the first answer is not slow."""
+    if not demo.ENABLED and stt_kind() == "local":
+        print("Preparing offline listening (the first time this downloads about 150 MB)...")
+        threading.Thread(target=lambda: (_local_model(), print("Offline listening is ready.")), daemon=True).start()
+
+
+def _local_transcribe(audio, lang):
+    segments, _info = _local_model().transcribe(io.BytesIO(audio), language=lang[:2] if lang[:2] in ("en", "hi") else None,
+                                                initial_prompt=HINT, vad_filter=True, beam_size=1, temperature=0.0)
+    return " ".join(seg.text.strip() for seg in segments).strip()
+
+
 def transcribe(audio, mime, lang):
+    kind = stt_kind()
+    if kind == "local":
+        text = _local_transcribe(audio, lang)
+        return "" if text.lower().strip(" .!,") in PHANTOMS and len(audio) < 80_000 else text
+    if kind != "whisper":
+        raise RuntimeError("Server listening is not set up. The browser's own recognition is used instead.")
     key = os.environ.get("GROQ_API_KEY", "").strip()
     if not key:
         raise RuntimeError("GROQ_API_KEY is not set in this terminal")

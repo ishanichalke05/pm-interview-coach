@@ -22,7 +22,8 @@ with sync_playwright() as p:
     ctx = br.new_context(viewport={"width": 430, "height": 860}, permissions=["microphone"])
     pg = ctx.new_page(); errs = []; sent = []; spoken = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
-    pg.route("**/api/transcribe*", lambda r: (sent.append(len(r.request.post_data_buffer or b"")), r.fulfill(json={"text": "My answer is to focus on commuters first."})))
+    answer_text = ["My answer is to focus on commuters first."]
+    pg.route("**/api/transcribe*", lambda r: (sent.append(len(r.request.post_data_buffer or b"")), r.fulfill(json={"text": answer_text[0]})))
     pg.route("**/api/speak", lambda r: (spoken.append(r.request.post_data), r.fulfill(body=WAV, content_type="audio/wav")))
 
     def state(): return pg.get_attribute("#voice", "data-state")
@@ -40,7 +41,7 @@ with sync_playwright() as p:
         speak_then_pause(); pg.wait_for_selector("#vcheck:not([hidden])", timeout=6000)
         pg.click("#vcheckno"); wait_state("speaking"); wait_state("listening")
 
-    pg.goto(B + "/?voicetest=1&checkin=2&silence=2"); pg.wait_for_selector("#welcome:not([hidden])")
+    pg.goto(B + "/?voicetest=1&checkin=2"); pg.wait_for_selector("#welcome:not([hidden])")
     pg.fill("#newName", "Asha"); pg.click("#makeProfile"); pg.wait_for_selector("#start:not([disabled])")
     check("start screen shows both modes, voice preselected", pg.locator(".mode").count() == 2 and pg.is_checked("input[name=mode][value=voice]"))
     check("chat box is not shown before starting", not pg.is_visible("#chat") and not pg.is_visible("#input") and pg.is_visible("#start"))
@@ -106,12 +107,27 @@ with sync_playwright() as p:
     check("result shows with a transcript", pg.is_hidden("#voice") and pg.locator("#result details.model").count() == 2 and "Transcript" in pg.inner_text("#result"))
     check("setup is back after the interview", pg.is_visible("#start"))
 
-    # hands-free mode replies by itself after silence
-    pg.select_option("#vmode", "auto"); pg.select_option("#qtype", "Estimation"); sent.clear(); level(0)
+    # "let me think": the bot waits, depending on the question, instead of treating it as an answer
+    chats = []; pg.on("request", lambda rq: chats.append(1) if rq.url.endswith("/api/chat") else None)
+    answer_text[0] = "Give me a minute to think, I will get back to you."
+    pg.select_option("#qtype", "Estimation"); level(0)
+    pg.goto(B + "/?voicetest=1&checkin=2&thinkmin=0.05"); pg.wait_for_selector("#start:not([disabled])")
     pg.click("#start"); pg.wait_for_selector("#gstep1:not([hidden])"); level(0.2); pg.wait_for_function("!document.getElementById('gcontinue').disabled"); level(0)
-    pg.click("#gskip" if False else "#gcontinue"); pg.wait_for_selector("#voice:not([hidden])", timeout=8000); wait_state("listening")
-    speak_then_pause()
-    check("hands-free mode replies by itself after the silence", settled(1) and pg.is_hidden("#vcheck"), (len(sent), state()))
+    pg.click("#gcontinue"); pg.wait_for_selector("#voice:not([hidden])", timeout=8000); wait_state("listening")
+    before_chat, before_spoken = len(chats), len(spoken); sent.clear()
+    speak_then_pause(); pg.click("#vdone")
+    pg.wait_for_function("document.getElementById('vstate').textContent.indexOf('Take your time') === 0", timeout=8000)
+    check("a 'let me think' request is not sent to the interviewer", len(chats) == before_chat and len(sent) == 1, (len(chats), before_chat, len(sent)))
+    check("the bot says sure and waits instead", len(spoken) == before_spoken + 1 and state() == "listening" and "Take your time" in pg.inner_text("#vstate"), (len(spoken), before_spoken, pg.inner_text("#vstate")))
+    pg.wait_for_timeout(1000)
+    check("no 'are you done' question during the thinking time", pg.is_hidden("#vcheck"))
+    for _ in range(80):                                   # thinking time is 3 seconds in this test
+        if len(spoken) >= before_spoken + 2 and state() == "listening": break
+        pg.wait_for_timeout(100)
+    check("when the time is up the bot asks if you are ready", len(spoken) == before_spoken + 2 and state() == "listening", (len(spoken), before_spoken, state()))
+    answer_text[0] = "My answer is to focus on commuters first."
+    speak_then_pause(); pg.wait_for_selector("#vcheck:not([hidden])", timeout=6000); pg.click("#vcheckno")
+    check("a normal answer after thinking goes through", settled(2), (len(sent), state()))
     pg.click("#vend"); pg.click("#vend"); pg.wait_for_selector("#result", timeout=8000)
 
     # chat mode still works, with the start screen
