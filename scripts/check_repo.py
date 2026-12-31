@@ -30,7 +30,7 @@ for f in ROOT.rglob("*"):
         continue
     for label, pat in PATTERNS.items():
         for m in re.finditer(pat, text):
-            if re.search(r"(?i)paste|your-key|example|placeholder", m.group(0)): continue
+            if re.search(r"(?i)paste|your-key|example|placeholder|fake|test-not|dummy", m.group(0)): continue
             bad += 1
             print(f"FOUND {label} in {f.relative_to(ROOT)}: {m.group(0)[:8]}...")
 print("\nNo keys found." if not bad else f"\n{bad} problem(s). Remove them and revoke any key that was exposed.")

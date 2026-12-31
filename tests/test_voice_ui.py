@@ -43,7 +43,7 @@ with sync_playwright() as p:
 
     pg.goto(B + "/?voicetest=1&checkin=2"); pg.wait_for_selector("#welcome:not([hidden])")
     pg.fill("#newName", "Asha"); pg.click("#makeProfile"); pg.wait_for_selector("#start:not([disabled])")
-    check("start screen shows both modes, voice preselected", pg.locator(".mode").count() == 2 and pg.is_checked("input[name=mode][value=voice]"))
+    check("start screen shows both modes, voice preselected", pg.locator("#setup > .modes .mode").count() == 2 and pg.is_checked("input[name=mode][value=voice]"))
     check("chat box is not shown before starting", not pg.is_visible("#chat") and not pg.is_visible("#input") and pg.is_visible("#start"))
     pg.screenshot(path=str(OUT / "01-home.png"))
 
@@ -131,7 +131,7 @@ with sync_playwright() as p:
     pg.click("#vend"); pg.click("#vend"); pg.wait_for_selector("#result", timeout=8000)
 
     # chat mode still works, with the start screen
-    pg.reload(); pg.wait_for_selector("#start:not([disabled])"); pg.click("label.mode:nth-child(2)")
+    pg.reload(); pg.wait_for_selector("#start:not([disabled])"); pg.click("#setup > .modes label.mode:nth-child(2)")
     pg.click("#start"); pg.wait_for_selector("#gstep2:not([hidden])"); pg.wait_for_selector(".msg.assistant", timeout=8000)
     check("chat mode skips the mic check and shows the chat", pg.is_visible("#chat") and pg.is_hidden("#voice") and pg.is_hidden("#setup"))
     pg.screenshot(path=str(OUT / "02-interview.png"))

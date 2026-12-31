@@ -48,18 +48,17 @@ cd pm-interview-coach
 py start.py
 ```
 
-That's it. It installs what's missing, asks which model you want, asks for your key (typed hidden, never saved to a
-file), and opens the app in your browser.
-
-**Which key?**
+That's it. It installs what's missing and opens the app in your browser. On the start screen, **choose a model and
+paste your key once**. It is checked, then remembered on your computer (in Windows Credential Manager, outside the
+project folder, never on GitHub). Next time there is nothing to paste. "Forget my key" removes it.
 
 | Choice | Cost | Get a key |
 |---|---|---|
-| 1. Groq (open-source models) | **Free** | https://console.groq.com/keys |
-| 2. Claude (Anthropic) | Paid, best grading | https://console.anthropic.com/settings/keys |
+| Groq (open-source models) | **Free** | https://console.groq.com/keys |
+| Claude (Anthropic) | Paid, best grading | https://console.anthropic.com/settings/keys |
 
 The free model works well for interviews; grading is a little less reliable than with Claude.
-Next time, run `py start.py` again and paste your key again (it is not stored anywhere).
+Prefer the terminal? Setting `ANTHROPIC_API_KEY` or `GROQ_API_KEY` before `py start.py` works too, and wins over a saved key.
 
 Other models (Grok, OpenRouter, a local Ollama model, any OpenAI-compatible URL) can be set on the **Configure** page.
 
@@ -81,8 +80,8 @@ Choose **Voice interview** on the start screen, allow the microphone, and say "h
 
 | Option | Key? | How |
 |---|---|---|
-| Whisper on your computer | none | `py start.py` offers to install it (about 300 MB, plus a 150 MB model on first use). Private and accurate. |
-| Whisper on Groq | free Groq key | `py start.py` asks for it, or set `GROQ_API_KEY`. Audio goes to Groq. |
+| Whisper on your computer | none | `py -m pip install faster-whisper` (about 300 MB, plus a 150 MB model on first use). Private and accurate. |
+| Whisper on Groq | free Groq key | Connect Groq on the start screen. Audio goes to Groq. |
 | Your browser (Chrome/Edge) | none | The default if neither is set up. Audio goes to the browser's cloud, so use practice content only. |
 
 The only voice setting on the page is the interviewer's voice (and the language).
@@ -139,6 +138,7 @@ py tests/test_rules.py     # scoring, bank, levers, prompts
 py tests/test_api.py       # server flows with a faked model
 py tests/test_demo.py      # public demo mode: limits, private data, closed settings
 py tests/test_voice.py     # voice endpoints (Whisper and natural voice, faked)
+py tests/test_connect.py   # connecting a model and saving the key safely
 py scripts/check_repo.py   # before pushing to GitHub: scans for keys and personal data
 ```
 
@@ -155,6 +155,7 @@ players.py          profile, history, skill stats
 config_store.py     Configure settings
 demo.py             public demo mode (off by default)
 voice.py            Whisper listening and natural voices
+secrets_store.py    remembers your key outside the project folder
 llm.py              model providers
 static/             pages (interview, history, configure) and voice.js
 tests/  scripts/  docs/

@@ -12,6 +12,7 @@ Why a server at all? The browser must never hold your API key. The browser talks
 server, and only this server talks to the model provider.
 """
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -24,6 +25,7 @@ import levers
 import llm
 import players
 import question_bank
+import secrets_store
 import voice
 from prompt_builder import render, time_note
 from scoring import DIMENSIONS, TYPES, applicable, overall_score
@@ -34,6 +36,8 @@ START_CUE = "[The candidate has joined. Begin the interview.]"
 MIN_ANSWERS_TO_SCORE = 3
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
+if not demo.ENABLED:
+    secrets_store.load_into_env()          # keys you saved earlier from the start screen
 
 
 def today():
@@ -41,7 +45,7 @@ def today():
 
 
 # ---------- public demo mode (off unless DEMO=1 is set on the host) ----------
-CLOSED_IN_DEMO = {"/config", "/api/config/reset", "/api/model_test", "/api/prompt", "/api/transcribe", "/api/speak"}
+CLOSED_IN_DEMO = {"/config", "/api/config/reset", "/api/model_test", "/api/prompt", "/api/transcribe", "/api/speak", "/api/connect", "/api/forget_key"}
 
 
 @app.before_request
@@ -128,6 +132,72 @@ def api_model_test():
         return jsonify({"ok": True, "reply": reply[:80]})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)[:300]})
+
+
+# ---------- connect a model from the page ----------
+CONNECTABLE = ("groq", "anthropic", "openrouter", "xai")
+
+
+@app.get("/api/model_status")
+def api_model_status():
+    if demo.ENABLED:
+        return jsonify({"mock": False, "key_set": True, "demo": True, "label": "Free demo model", "model": "", "provider": "groq", "providers": []})
+    s = llm.setting_for("chat")
+    prov = llm.PROVIDERS.get(s["provider"], {})
+    ready = (not prov.get("key_env")) or bool(os.environ.get(prov.get("key_env", ""), "").strip())
+    return jsonify({"mock": llm.MOCK, "key_set": ready, "demo": False, "provider": s["provider"], "model": s["model"],
+                    "saved": bool(prov.get("key_env")) and secrets_store.load(prov["key_env"]) is not None,
+                    "label": prov.get("label", s["provider"]), "providers": [p for p in llm.provider_list() if p["id"] in CONNECTABLE]})
+
+
+@app.post("/api/connect")
+def api_connect():
+    """Use a model from the start screen. The key is checked, then (if you ask) remembered on this computer in the
+    operating system's secure store, outside the project folder. It is never sent back to the browser."""
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return jsonify({"error": "Keys can only be entered on the computer that runs the app."}), 403
+    body = request.get_json(silent=True) or {}
+    prov = body.get("provider")
+    key = str(body.get("key", "")).strip()
+    if prov not in CONNECTABLE:
+        return jsonify({"error": "Choose a model provider."}), 400
+    if not (10 <= len(key) <= 400) or any(ch.isspace() for ch in key):
+        return jsonify({"error": "That does not look like an API key. Paste it again without spaces."}), 400
+    env = llm.PROVIDERS[prov]["key_env"]
+    model = str(body.get("model", "")).strip()[:120] or llm.PROVIDERS[prov]["model"]
+    setting = {"provider": prov, "model": model, "base_url": ""}
+    previous = os.environ.get(env)
+    os.environ[env] = key
+    if not llm.MOCK:
+        try:
+            llm.call_claude("Reply with the single word: ready", [{"role": "user", "content": "Are you there?"}], temperature=0, max_tokens=20, setting=setting)
+        except Exception as e:
+            if previous is None:
+                os.environ.pop(env, None)
+            else:
+                os.environ[env] = previous
+            msg = str(e).replace(key, "[key]")[:240]
+            hint = " Check the key was copied completely." if "401" in msg or "403" in msg else ""
+            return jsonify({"error": "That did not work: " + msg + hint}), 400
+    where = secrets_store.save(env, key) if body.get("remember", True) else None
+    cfg = config_store.load()
+    cfg["models"] = {"chat": dict(setting), "judge": dict(setting)}
+    config_store.save(cfg)
+    return jsonify({"ok": True, "label": llm.PROVIDERS[prov]["label"], "model": model, "saved_in": where})
+
+
+@app.post("/api/forget_key")
+def api_forget_key():
+    """Remove the saved key for a provider (from this computer and from memory)."""
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return jsonify({"error": "Only on the computer that runs the app."}), 403
+    prov = (request.get_json(silent=True) or {}).get("provider")
+    if prov not in CONNECTABLE:
+        return jsonify({"error": "Unknown provider."}), 400
+    env = llm.PROVIDERS[prov]["key_env"]
+    secrets_store.delete(env)
+    os.environ.pop(env, None)
+    return jsonify({"ok": True})
 
 
 @app.get("/api/bank")

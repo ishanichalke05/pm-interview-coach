@@ -33,7 +33,7 @@ with sync_playwright() as p:
     check("timed is on by default with 30 minutes", pg.is_checked("#timed") and pg.inner_text("#limitMin") == "30")
 
     pg.screenshot(path=str(OUT / "01-home.png"), clip={"x": 0, "y": 0, "width": 430, "height": 620})
-    pg.click("label.mode:nth-child(2)")
+    pg.click("#setup > .modes label.mode:nth-child(2)")
     pg.select_option("#qtype", "Behavioral"); pg.click("#start"); pg.wait_for_selector(".msg.assistant", timeout=10000)
     check("timer shows and counts", pg.is_visible("#timer") and pg.inner_text("#timer").startswith("29:") or pg.inner_text("#timer") == "30:00")
     check("meta line names the type", "Behavioral" in pg.inner_text("#meta"), pg.inner_text("#meta"))
