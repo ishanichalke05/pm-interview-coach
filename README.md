@@ -23,7 +23,12 @@ It runs on your own computer. Your key stays on the server side and your data st
 - **Levels and stars:** Beginner, Intermediate, Advanced. Stars need a high enough score *and* minimum skill levels,
   and a clear weak spot blocks promotion.
 - **15 interviewer levers** (probe metrics, challenge an assumption, change a constraint, reveal data, ...), unlocked by level.
-- **Voice:** speak your answers and hear the interviewer (browser speech, no extra install).
+- **Two ways to interview:** a **voice interview** (a full-screen call: the interviewer speaks, you answer out loud,
+  no chat box) or the **chat interview** for quiet places. Both start from a simple start screen with a microphone check.
+- **Pauses to think are respected.** The voice interview never cuts you off: if you go quiet for 10 seconds it only
+  *asks* whether you are done. You can also switch to a hands-free mode that replies after 4 to 10 seconds of silence.
+- **Natural voices and accurate listening:** natural neural voices (free, via `edge-tts`) and Whisper speech recognition
+  (free with a Groq key). Without them, it falls back to your browser's built-in voice and recognition.
 - **One personal profile.** Every interview (transcript, scores, evidence, tip, model answer) is saved and
   can be reopened on the History page. Practice-only interviews are graded and saved but do not change your level.
 - **Your choice of model:** Claude, Grok, Groq, OpenRouter, local Ollama or any OpenAI-compatible URL. The
@@ -56,7 +61,23 @@ Next time, run `py start.py` again and paste your key again (it is not stored an
 
 Other models (Grok, OpenRouter, a local Ollama model, any OpenAI-compatible URL) can be set on the **Configure** page.
 
-![Result](docs/img/03-result.png)
+![Voice interview](docs/img/08-voice.png)
+
+## Voice interview
+
+Choose **Voice interview** on the start screen, allow the microphone, and say "hello" in the quick check. Then:
+
+- The orb shows whose turn it is: blue when the interviewer speaks, green when it is your turn, amber while it thinks.
+- Take your time. Silence before you start never ends your turn; after 10 seconds you get a gentle "still thinking?" prompt.
+- After you have spoken, a long pause only asks "Are you done?". Say more and the question goes away. Press **Space** or
+  **I'm done answering** to send at once, or **Give me a moment** for a minute of quiet.
+- **Switch to chat** at any time. The full transcript is shown after the interview and saved on the History page.
+- Use headphones if you can: it stops the interviewer's voice reaching your microphone.
+
+Settings at the bottom of the page: interviewer voice, "ask me" or "reply by itself" mode, and the silence length.
+For the most accurate listening, set a free Groq key (`py start.py` asks for it) and your audio is transcribed with
+Whisper. Otherwise Chrome or Edge do it (they send audio to their own cloud, so use practice content only).
+The natural voices use the unofficial `edge-tts` package; if it is unavailable the app falls back to the browser voice.
 
 ## The rubric
 
@@ -108,6 +129,7 @@ All three are in `.gitignore`. Delete them to start fresh.
 py tests/test_rules.py     # scoring, bank, levers, prompts
 py tests/test_api.py       # server flows with a faked model
 py tests/test_demo.py      # public demo mode: limits, private data, closed settings
+py tests/test_voice.py     # voice endpoints (Whisper and natural voice, faked)
 py scripts/check_repo.py   # before pushing to GitHub: scans for keys and personal data
 ```
 
@@ -123,8 +145,9 @@ prompt_builder.py   builds the interviewer prompt
 players.py          profile, history, skill stats
 config_store.py     Configure settings
 demo.py             public demo mode (off by default)
+voice.py            Whisper listening and natural voices
 llm.py              model providers
-static/             pages (interview, history, configure)
+static/             pages (interview, history, configure) and voice.js
 tests/  scripts/  docs/
 ```
 

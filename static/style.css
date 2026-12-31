@@ -211,3 +211,61 @@ svg.trend .tdot { fill: #fff; stroke: #6a4df0; stroke-width: 2.5; }
 table.histlist td:first-child, table.hist td:first-child { white-space: nowrap; }
 table.histlist, table.hist { font-size: 14px; }
 table.histlist td:nth-child(3) { font-size: 12px; }
+
+/* ---------- start screen ---------- */
+.lobby { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin: 12px 0; }
+.lobbytitle { margin: 0 0 12px; font-size: 1.25rem; text-align: center; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mode { margin: 0; cursor: pointer; }
+.mode input { position: absolute; opacity: 0; pointer-events: none; }
+.modecard { display: block; height: 100%; padding: 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--bg); transition: border-color .15s, box-shadow .15s; }
+.modecard b { display: block; font-size: 1.05rem; color: var(--text); margin-bottom: 4px; }
+.modecard small { color: var(--muted); font-size: .85rem; line-height: 1.35; display: block; }
+.mode input:checked + .modecard { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(47,95,208,.18); }
+.mode input:focus-visible + .modecard { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mode.off { opacity: .5; }
+.bigstart { display: block; width: 100%; margin-top: 14px; padding: 16px; font-size: 1.2rem; border-radius: 14px; }
+.center { text-align: center; }
+main.live #skills, main.live #badge, main.live h2, main.live #history, main.live .options, main.live #voiceHint, main.live #voiceInfo, main.live .hint a { display: none; }
+@media (max-width: 520px) { .modes { grid-template-columns: 1fr; } }
+
+/* ---------- microphone check ---------- */
+.gate { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(15,17,30,.72); padding: 16px; }
+.gatecard { background: var(--panel); border-radius: 18px; padding: 22px; max-width: 420px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+.gatecard h2 { margin: 0 0 8px; }
+.meter { height: 14px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 12px 0 6px; }
+.meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #36c26e, #f5b301); transition: width .06s linear; }
+.gbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.count { font-size: 5rem; font-weight: 800; text-align: center; color: var(--accent); line-height: 1.1; }
+
+/* ---------- the voice interview ---------- */
+body.voiceopen { overflow: hidden; }
+.voice { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+         padding: 20px; color: #fff; text-align: center; overflow-y: auto;
+         background: radial-gradient(circle at 50% 30%, #3b3f9e 0%, #1c1f4a 55%, #10122b 100%); --lvl: 0; }
+.voice button { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.3); }
+.voice button.primary { background: #6c7bff; border-color: #6c7bff; }
+.vtop { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; font-size: .85rem; opacity: .85; }
+#vtimer { font-variant-numeric: tabular-nums; font-weight: 800; }
+.orbwrap { position: relative; width: min(62vw, 260px); aspect-ratio: 1; display: grid; place-items: center; }
+.vring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.vring .bg { fill: none; stroke: rgba(255,255,255,.12); stroke-width: 5; }
+.vring .fg { fill: none; stroke: #ffd166; stroke-width: 5; stroke-linecap: round; transition: stroke-dashoffset .1s linear; }
+.orb { width: 66%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #c9d0ff, #6c7bff 55%, #3b3f9e);
+       box-shadow: 0 0 50px rgba(108,123,255,.55); transition: transform .08s linear; }
+.voice[data-state="speaking"] .orb { animation: orbSpeak 1.1s ease-in-out infinite; }
+.voice[data-state="listening"] .orb { transform: scale(calc(1 + var(--lvl) * .22)); background: radial-gradient(circle at 35% 30%, #d5ffe6, #36c26e 55%, #1b7a43); box-shadow: 0 0 55px rgba(54,194,110,.55); }
+.voice[data-state="thinking"] .orb { animation: orbThink 1.4s ease-in-out infinite; background: radial-gradient(circle at 35% 30%, #fff0c9, #f5b301 55%, #a87400); box-shadow: 0 0 50px rgba(245,179,1,.5); }
+.voice[data-state="error"] .orb { background: radial-gradient(circle at 35% 30%, #ffd5d5, #e05555 55%, #8f2424); box-shadow: 0 0 50px rgba(224,85,85,.5); }
+@keyframes orbSpeak { 0%,100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@keyframes orbThink { 0%,100% { transform: scale(.94); opacity: .8; } 50% { transform: scale(1.02); opacity: 1; } }
+.vstate { font-size: 1.35rem; font-weight: 700; min-height: 1.8rem; }
+.vwhoLine { opacity: .7; font-size: .9rem; margin-top: -6px; }
+.vcap { min-height: 2.6em; max-width: 520px; font-size: .95rem; opacity: .85; font-style: italic; }
+.vcheck { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.3); border-radius: 14px; padding: 12px 16px; max-width: 420px; }
+.vcheck p { margin: 0 0 8px; font-weight: 600; }
+.vbtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.vfinal { background: rgba(255,209,102,.18); border: 1px solid #ffd166; border-radius: 14px; padding: 10px 14px; }
+.vbottom { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
+.vhint { font-size: .8rem; opacity: .6; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .voice .orb { animation: none !important; transition: none; } }

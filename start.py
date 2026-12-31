@@ -47,6 +47,11 @@ def choose():
     if not key:
         sys.exit("No key entered. Run  py start.py  again when you have one.")
     os.environ[env] = key
+    if prov == "anthropic" and not os.environ.get("GROQ_API_KEY", "").strip():
+        print("\nOptional: a FREE Groq key makes voice interviews listen much more accurately (Whisper).")
+        extra = getpass.getpass("Paste a Groq key (https://console.groq.com/keys), or just press Enter to skip: ").strip()
+        if extra:
+            os.environ["GROQ_API_KEY"] = extra
     return prov
 
 

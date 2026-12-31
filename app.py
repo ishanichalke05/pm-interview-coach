@@ -24,6 +24,7 @@ import levers
 import llm
 import players
 import question_bank
+import voice
 from prompt_builder import render, time_note
 from scoring import DIMENSIONS, TYPES, applicable, overall_score
 
@@ -40,7 +41,7 @@ def today():
 
 
 # ---------- public demo mode (off unless DEMO=1 is set on the host) ----------
-CLOSED_IN_DEMO = {"/config", "/api/config/reset", "/api/model_test", "/api/prompt"}
+CLOSED_IN_DEMO = {"/config", "/api/config/reset", "/api/model_test", "/api/prompt", "/api/transcribe", "/api/speak"}
 
 
 @app.before_request
@@ -334,6 +335,40 @@ def finish():
                 "dimensions": [{"key": d["key"], "label": d["label"], "weight": weights[d["key"]]} for d in DIMENSIONS if d["key"] in weights],
                 "profile": players.summary(profile, today()) if profile else None})
     return jsonify(out)
+
+
+# ---------- voice API ----------
+@app.get("/api/voice_caps")
+def api_voice_caps():
+    return jsonify(voice.caps())
+
+
+@app.post("/api/transcribe")
+def api_transcribe():
+    """Raw audio in the request body, text out. Used by the voice interview."""
+    audio = request.get_data(cache=False)
+    if not audio or len(audio) > voice.MAX_AUDIO_BYTES:
+        return jsonify({"error": "No audio, or it is too long."}), 400
+    try:
+        text = voice.transcribe(audio, request.headers.get("Content-Type", ""), request.args.get("lang", "en-IN"))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+    return jsonify({"text": text})
+
+
+@app.post("/api/speak")
+def api_speak():
+    body = request.get_json(silent=True) or {}
+    text = str(body.get("text", "")).strip()
+    if not text or len(text) > 2000:
+        return jsonify({"error": "Nothing to say, or too long."}), 400
+    if voice.caps()["tts"] != "edge":
+        return jsonify({"error": "Natural voices are not available."}), 501
+    try:
+        audio = voice.speak(text, body.get("voice"), str(body.get("lang", "en-IN")))
+    except Exception as e:
+        return jsonify({"error": str(e)[:160]}), 502
+    return Response(audio, mimetype="audio/mpeg")
 
 
 # ---------- history API ----------

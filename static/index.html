@@ -23,39 +23,52 @@
   <div class="badge" id="badge" aria-live="polite"></div>
   <div id="skills"></div>
 
-  <div class="setup" id="setup">
-    <div>
-      <label for="qtype">Question type</label>
-      <select id="qtype">
-        <option value="">Any</option>
-        <option>Product design</option>
-        <option>Product strategy</option>
-        <option>Metrics and execution</option>
-        <option>Behavioral</option>
-        <option>Estimation</option>
-      </select>
+  <div class="lobby" id="setup">
+    <h2 class="lobbytitle">Ready for your interview?</h2>
+    <div class="modes" role="radiogroup" aria-label="How do you want to practise?">
+      <label class="mode"><input type="radio" name="mode" value="voice" checked>
+        <span class="modecard"><b>🎙️ Voice interview</b><small>Like a real call. The interviewer speaks, you answer out loud. No chat box.</small></span></label>
+      <label class="mode"><input type="radio" name="mode" value="chat">
+        <span class="modecard"><b>💬 Chat interview</b><small>Type your answers. Good for quiet places like a library.</small></span></label>
     </div>
-    <div>
-      <label class="inline"><input type="checkbox" id="focusSkill" checked>Aim at my weakest skill</label>
-      <label class="inline"><input type="checkbox" id="timed" checked><span>Timed interview (<span id="limitMin">30</span> minutes)</span></label>
-      <label class="inline"><input type="checkbox" id="practice">Practice only (does not change my level)</label>
+    <div class="setup">
+      <div>
+        <label for="qtype">Question type</label>
+        <select id="qtype">
+          <option value="">Any</option>
+          <option>Product design</option>
+          <option>Product strategy</option>
+          <option>Metrics and execution</option>
+          <option>Behavioral</option>
+          <option>Estimation</option>
+        </select>
+      </div>
+      <div>
+        <label class="inline"><input type="checkbox" id="focusSkill" checked>Aim at my weakest skill</label>
+        <label class="inline"><input type="checkbox" id="timed" checked><span>Timed interview (<span id="limitMin">30</span> minutes)</span></label>
+        <label class="inline"><input type="checkbox" id="practice">Practice only (does not change my level)</label>
+      </div>
     </div>
+    <button class="primary bigstart" id="start" type="button" disabled>Start interview</button>
+    <p class="hint center">Voice settings, including the voice and how pauses are handled, are at the bottom of this page.</p>
   </div>
 
-  <div class="chatbar"><span class="metaline" id="meta"></span><span id="timer" aria-label="Time left">30:00</span></div>
-  <div id="chat" aria-live="polite"></div>
+  <div id="live" hidden>
+    <div class="chatbar"><span class="metaline" id="meta"></span><span id="timer" aria-label="Time left">30:00</span></div>
+    <div id="chat" aria-live="polite"></div>
 
-  <form id="form">
-    <textarea id="input" rows="3" placeholder="Type your answer, or press Speak and talk. Enter sends, Shift+Enter adds a line." disabled></textarea>
-    <div class="btncol">
-      <button type="button" id="mic" disabled>Speak</button>
-      <button class="primary" id="send" disabled>Send</button>
+    <form id="form">
+      <textarea id="input" rows="3" placeholder="Type your answer, or press Speak and talk. Enter sends, Shift+Enter adds a line." disabled></textarea>
+      <div class="btncol">
+        <button type="button" id="mic" disabled>Speak</button>
+        <button class="primary" id="send" disabled>Send</button>
+      </div>
+    </form>
+
+    <div class="actions">
+      <button id="tovoice" type="button" hidden>🎙️ Switch to voice</button>
+      <button id="end" disabled>End interview and get my score</button>
     </div>
-  </form>
-
-  <div class="actions">
-    <button id="start" disabled>Start interview</button>
-    <button id="end" disabled>End interview and get my score</button>
   </div>
   <div id="status" class="note"></div>
 
@@ -69,6 +82,17 @@
   <div class="options">
     <div>
       <label class="inline"><input type="checkbox" id="speakReplies" checked>Speak the interviewer's replies aloud</label>
+      <label for="vmode">Voice interview: when I pause</label>
+      <select id="vmode">
+        <option value="ask" selected>Ask me if I am done (best for thinking pauses)</option>
+        <option value="auto">Reply by itself after a silence</option>
+      </select>
+      <label for="vsilence">Voice interview: silence before it replies (hands-free option)</label>
+      <select id="vsilence">
+        <option value="4">4 seconds</option><option value="5">5 seconds</option><option value="7" selected>7 seconds</option><option value="10">10 seconds</option>
+      </select>
+      <label for="vvoice">Interviewer's voice</label>
+      <select id="vvoice"><option value="">Automatic</option></select>
       <label class="inline"><input type="checkbox" id="autoSend" checked>Send my answer when I stop speaking</label>
       <label class="inline"><input type="checkbox" id="handsFree">Hands-free: listen again after the interviewer speaks</label>
     </div>
@@ -90,9 +114,57 @@
     </div>
   </div>
   <p class="hint" id="voiceHint"></p>
+  <p class="hint" id="voiceInfo"></p>
 </main>
 
+<div class="gate" id="gate" hidden>
+  <div class="gatecard" role="dialog" aria-modal="true" aria-labelledby="gtitle">
+    <div id="gstep1">
+      <h2 id="gtitle">🎙️ Quick microphone check</h2>
+      <p>Say "hello". The bar should move. Headphones give the best result, because then the interviewer's voice never reaches your microphone.</p>
+      <div class="meter"><i id="gmeter"></i></div>
+      <p class="hint" id="gmsg">Waiting for your microphone...</p>
+      <div class="gbtns">
+        <button class="primary" id="gcontinue" type="button" disabled>Continue</button>
+        <button id="gskip" type="button">Skip the check</button>
+        <button id="gchat" type="button" hidden>Use chat instead</button>
+        <button id="gcancel" type="button">Cancel</button>
+      </div>
+    </div>
+    <div id="gstep2" hidden>
+      <div class="count" id="gcount">3</div>
+      <p class="center">Your interview is starting.</p>
+    </div>
+  </div>
+</div>
+
+<div class="voice" id="voice" data-state="idle" hidden>
+  <div class="vtop"><span id="vmeta"></span><span id="vtimer"></span></div>
+  <div class="orbwrap">
+    <svg class="vring" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="92" class="bg"/><circle cx="100" cy="100" r="92" class="fg" id="vringfg"/></svg>
+    <div class="orb" id="orb"></div>
+  </div>
+  <div class="vstate" id="vstate" aria-live="polite">Starting...</div>
+  <div class="vwhoLine">with <span id="vwho">Interviewer</span></div>
+  <div class="vcap" id="vcap"></div>
+  <div class="vcheck" id="vcheck" hidden>
+    <p id="vchecktext"></p>
+    <div class="vbtns"><button class="primary" id="vcheckyes" type="button"></button><button id="vcheckno" type="button"></button></div>
+  </div>
+  <div class="vbtns">
+    <button class="primary" id="vdone" type="button" hidden>I'm done answering</button>
+    <button id="vmoment" type="button" hidden>Give me a moment</button>
+    <button id="vrepeat" type="button" hidden>Repeat</button>
+    <button id="vskip" type="button" hidden>Skip</button>
+    <button id="vretry" type="button" hidden>Try again</button>
+  </div>
+  <div class="vfinal" id="vfinal" hidden>That was the last question. <button class="primary" id="vscore" type="button">Get my score</button></div>
+  <div class="vbottom"><button id="vchat" type="button">Switch to chat</button><button id="vend" type="button">End interview</button></div>
+  <p class="vhint">Pauses to think are fine. Press Space to say you are done.</p>
+</div>
+
 <script src="/static/common.js"></script>
+<script src="/static/voice.js"></script>
 <script>
 const chat = $("chat"), input = $("input"), sendBtn = $("send"), micBtn = $("mic");
 const startBtn = $("start"), endBtn = $("end"), statusEl = $("status"), form = $("form");
@@ -122,6 +194,7 @@ function setBusy(b) {
   startBtn.disabled = b || !profile;
   micBtn.disabled = b || !live || !SR;
   for (const id of ["qtype", "focusSkill", "timed", "practice"]) $(id).disabled = b || live;   // no changing the setup mid-interview
+  document.querySelectorAll("input[name=mode]").forEach((r) => { r.disabled = b || live; });
 }
 
 function addMessage(role, text) {
@@ -136,6 +209,7 @@ async function loadConfig() {
     const cfg = await (await fetch("/api/config")).json();
     interviewer = cfg.interviewer_name;
     limitMin = cfg.time_limit_min || 30;
+    maxQuestions = cfg.max_questions || 8;
     $("limitMin").textContent = limitMin;
   } catch (e) { setStatus("Could not load the config", true); }
 }
@@ -204,7 +278,7 @@ $("makeProfile").addEventListener("click", async () => {
 // ---------- the timer ----------
 function elapsedSec() { return startedAt ? (Date.now() - startedAt) / 1000 : 0; }
 
-function stopTimer() { clearInterval(timerHandle); timerHandle = null; $("timer").className = ""; }
+function stopTimer() { clearInterval(timerHandle); timerHandle = null; $("timer").className = ""; $("vtimer").textContent = ""; }
 
 function startTimer() {
   const t = $("timer");
@@ -215,6 +289,7 @@ function startTimer() {
   const tick = () => {
     const left = limitS - elapsedSec();
     t.textContent = mmss(left);
+    $("vtimer").textContent = mmss(left);
     t.className = "on" + (left <= 60 ? " hot" : left <= 300 ? " warn" : "");
     if (left <= 300 && left > 295) setStatus("Five minutes left. Move toward your recommendation, your metrics and your main risk.");
     if (left <= 0 && history.length) { stopTimer(); setStatus("Time is up. Grading your interview..."); endInterview("time"); }
@@ -224,7 +299,7 @@ function startTimer() {
 }
 
 // ---------- the results screen ----------
-function showResult(r) {
+function showResult(r, transcript) {
   const box = $("result");
   box.innerHTML = "";
   box.hidden = false;
@@ -273,6 +348,13 @@ function showResult(r) {
   if (fb.tip) box.append(el("p", "tipbox", "\ud83d\udca1 Try next time: " + fb.tip));
   if (fb.summary) box.append(el("p", "hint", fb.summary));
   modelAnswer(box, r.model_answer);
+  if (transcript && transcript.length) {
+    const d = el("details", "model");
+    d.append(el("summary", "", "\ud83d\udcdd Transcript of this interview"));
+    const tr = el("div", "transcript");
+    transcript.forEach((m) => { const b = el("div", "msg " + m.role); b.append(el("span", "who", m.role === "assistant" ? interviewer : "You"), el("p", "", m.content)); tr.append(b); });
+    d.append(tr); box.append(d);
+  }
   box.append(el("p", "hint", "This interview, with the full transcript, is saved on your History page."));
   box.scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -367,15 +449,83 @@ function finishListening() {
 micBtn.addEventListener("click", () => { listening ? stopListening() : startListening(); });
 
 // ---------- the interview flow ----------
-function showReply(reply) {
+let mode = "voice", maxQuestions = 8;
+
+function pushReply(reply) {
   history.push({ role: "assistant", content: reply });
   addMessage("assistant", reply);
+}
+
+function showReply(reply) {                   // chat mode: show it and speak it with the browser voice
+  pushReply(reply);
   speak(reply, () => {
     if ($("handsFree").checked && history.length > 0 && !busy && !listening) startListening();
   });
 }
 
+function setLive(on) {
+  $("live").hidden = !(on && mode === "chat");        // in voice mode the chat is not drawn at all
+  $("setup").hidden = on || !profile;
+  document.querySelector("main").classList.toggle("live", on);
+  $("tovoice").hidden = !(on && Voice.supported());
+}
+
+// ----- start screen: mode, microphone check, countdown -----
+function selectedMode() { const r = document.querySelector("input[name=mode]:checked"); return r ? r.value : "chat"; }
+
+function showGate(step) { $("gate").hidden = false; $("gstep1").hidden = step !== 1; $("gstep2").hidden = step !== 2; }
+function hideGate() { $("gate").hidden = true; clearInterval(gateMeter); }
+let gateMeter = null;
+
+function countdown() {
+  return new Promise((resolve) => {
+    showGate(2);
+    let n = 3; $("gcount").textContent = n;
+    const t = setInterval(() => { n -= 1; if (n <= 0) { clearInterval(t); resolve(); } else $("gcount").textContent = n; }, 800);
+  });
+}
+
+function micCheck() {                          // resolves "ok", "chat" or "cancel"
+  return new Promise(async (resolve) => {
+    showGate(1);
+    const msg = $("gmsg"), cont = $("gcontinue"), meter = $("gmeter");
+    cont.disabled = true; $("gchat").hidden = true; meter.style.width = "0%";
+    const finish = (v) => { clearInterval(gateMeter); resolve(v); };
+    $("gcontinue").onclick = () => finish("ok");
+    $("gskip").onclick = () => finish("ok");
+    $("gcancel").onclick = () => { Voice.releaseMic(); finish("cancel"); };
+    $("gchat").onclick = () => finish("chat");
+    if (!Voice.supported()) {
+      msg.textContent = "Voice interviews need Chrome or Edge, or a free Groq key (see the README). You can use the chat interview instead.";
+      $("gchat").hidden = false; $("gskip").hidden = true; return;
+    }
+    $("gskip").hidden = false;
+    try { await Voice.openMic(); }
+    catch (e) { msg.textContent = "The microphone is blocked. Allow it in the address bar and try again, or use the chat interview."; $("gchat").hidden = false; $("gskip").hidden = true; return; }
+    msg.textContent = "Say \"hello\"...";
+    let heard = 0;
+    gateMeter = setInterval(() => {
+      const l = Voice.level(); meter.style.width = Math.min(100, l * 700) + "%";
+      if (l > 0.03) heard += 1;
+      if (heard >= 3 && cont.disabled) { cont.disabled = false; msg.textContent = "Great, I can hear you."; }
+    }, 60);
+  });
+}
+
 startBtn.addEventListener("click", async () => {
+  mode = selectedMode();
+  localStorage.setItem("coach_mode", mode);
+  if (mode === "voice") {
+    const r = await micCheck();
+    if (r === "cancel") { hideGate(); return; }
+    if (r === "chat") { mode = "chat"; document.querySelector("input[name=mode][value=chat]").checked = true; }
+  }
+  await countdown();
+  hideGate();
+  beginInterview();
+});
+
+async function beginInterview() {
   stopListening();
   if (synth) synth.cancel();
   stopTimer();
@@ -392,14 +542,47 @@ startBtn.addEventListener("click", async () => {
     const r = await post("/api/chat", { history: [], qtype: $("qtype").value, focus: $("focusSkill").checked, timed: timedRun, elapsed_s: 0 });
     qId = r.q;
     const m = r.meta || {};
-    $("meta").textContent = [m.type, m.difficulty && (m.difficulty + " question"), m.aimed_at && "aimed at your weakest skill"].filter(Boolean).join(" \u00b7 ");
+    const meta = [m.type, m.difficulty && (m.difficulty + " question"), m.aimed_at && "aimed at your weakest skill"].filter(Boolean).join(" \u00b7 ");
+    $("meta").textContent = meta; $("vmeta").textContent = meta;
     setStatus(r.level ? "Interview level: " + r.level + "." : "Placement interview: this sets your starting level.");
-    showReply(r.reply);
+    setLive(true);
     if (timedRun) startTimer();
+    if (mode === "voice") {
+      pushReply(r.reply);
+      setBusy(false);
+      setStatus("");
+      Voice.begin(r.reply);
+    } else {
+      showReply(r.reply);                      // adds the reply to the conversation first, so the answer box can be enabled
+      setBusy(false);
+      input.focus();
+    }
+    return;
   } catch (e) { setStatus(e.message, true); }
+  setLive(false);
   setBusy(false);
-  input.focus();
-});
+}
+
+// Sends one answer. Used by the chat box and by the voice interview.
+async function sendAnswer(text) {
+  if (synth) synth.cancel();
+  history.push({ role: "user", content: text });
+  addMessage("user", text);
+  setBusy(true);
+  setStatus(interviewer + " is thinking...");
+  try {
+    const r = await post("/api/chat", { history, q: qId, timed: timedRun, elapsed_s: elapsedSec() });
+    setStatus("");
+    setBusy(false);
+    return { ok: true, reply: r.reply };
+  } catch (e) {
+    history.pop();                             // undo, so the same answer can be sent again
+    chat.lastElementChild.remove();
+    setStatus(e.message, true);
+    setBusy(false);
+    return { ok: false, error: e.message, text };
+  }
+}
 
 form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -410,24 +593,9 @@ form.addEventListener("submit", async (ev) => {
   }
   const text = input.value.trim();
   if (!text || history.length === 0 || busy) return;
-  if (synth) synth.cancel();
   input.value = "";
-  history.push({ role: "user", content: text });
-  addMessage("user", text);
-  setBusy(true);
-  setStatus(interviewer + " is thinking...");
-  try {
-    const r = await post("/api/chat", { history, q: qId, timed: timedRun, elapsed_s: elapsedSec() });
-    setStatus("");
-    setBusy(false);
-    showReply(r.reply);
-  } catch (e) {
-    history.pop();                             // undo, so you can resend the same answer
-    chat.lastElementChild.remove();
-    input.value = text;
-    setStatus(e.message, true);
-    setBusy(false);
-  }
+  const res = await sendAnswer(text);
+  if (res.ok) showReply(res.reply); else input.value = text;
   input.focus();
 });
 
@@ -439,7 +607,9 @@ async function endInterview(by) {
   if (!history.length) return;
   stopListening();
   if (synth) synth.cancel();
+  Voice.close();
   const duration = elapsedSec();
+  const transcript = history.slice();
   stopTimer();
   setBusy(true);
   setStatus("Grading your interview...");
@@ -447,18 +617,47 @@ async function endInterview(by) {
     const r = await post("/api/finish", { history, q: qId, practice: $("practice").checked, timed: timedRun, duration_s: duration, ended_by: by });
     setStatus("Saved. " + (r.scored ? "Scored." : ""));
     history = [];
-    showResult(r);
+    setLive(false);
+    showResult(r, transcript);
     if (r.profile) renderProfile(r.profile); else loadProfile();
   } catch (e) { setStatus(e.message, true); }
   setBusy(false);
 }
 endBtn.addEventListener("click", () => endInterview("user"));
 
+// ----- voice interview wiring -----
+Voice.hooks = {
+  name: () => interviewer,
+  submit: sendAnswer,
+  lastReply: () => { const m = [...history].reverse().find((x) => x.role === "assistant"); return m ? m.content : ""; },
+  isLast: () => history.filter((m) => m.role === "assistant").length > maxQuestions,
+  toChat: () => { mode = "chat"; setLive(true); setStatus(""); input.focus(); },
+  end: () => endInterview("user"),
+};
+$("tovoice").addEventListener("click", () => { stopListening(); if (synth) synth.cancel(); mode = "voice"; setLive(true); Voice.resume(); });
+// the interviewer's replies come back through Voice.hooks.submit, so pushReply is needed for them
+const _send = sendAnswer;
+Voice.hooks.submit = async (text) => { const r = await _send(text); if (r.ok) pushReply(r.reply); return r; };
+
 // ---------- start-up ----------
 $("voiceHint").textContent = SR
   ? "Chrome and Edge usually send your speech to their cloud service to transcribe it. Use practice content only, nothing confidential. The first time, the browser asks for microphone permission."
   : "Speech input needs Chrome or Edge. You can still type your answers.";
 if (synth && synth.getVoices) synth.getVoices();   // some browsers load their voice list lazily
+// remember voice choices between visits
+for (const id of ["vmode", "vsilence", "lang", "silence"]) {
+  const saved = localStorage.getItem("coach_" + id);
+  if (saved && [...$(id).options].some((o) => o.value === saved)) $(id).value = saved;
+  $(id).addEventListener("change", () => localStorage.setItem("coach_" + id, $(id).value));
+}
+$("vvoice").addEventListener("change", () => localStorage.setItem("coach_vvoice", $("vvoice").value));
+const savedMode = localStorage.getItem("coach_mode");
+if (savedMode === "chat") document.querySelector("input[name=mode][value=chat]").checked = true;
+Voice.init().then((caps) => {
+  $("voiceInfo").textContent = (caps.stt === "whisper" ? "Listening: Whisper (accurate; your audio goes to Groq to be transcribed). " : "Listening: your browser's speech recognition. ")
+    + (caps.tts === "edge" ? "Speaking: natural voice." : "Speaking: your browser's built-in voice (a free natural voice is used when edge-tts is installed).");
+  if (!Voice.supported()) { document.querySelector("input[name=mode][value=voice]").parentElement.classList.add("off"); document.querySelector("input[name=mode][value=chat]").checked = true; }
+});
 loadConfig();
 loadProfile().then(() => setBusy(false));
 </script>

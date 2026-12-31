@@ -16,7 +16,7 @@ def interview(pg, qtype=None, practice=False, url=B):
     pg.goto(url); pg.wait_for_function("document.getElementById('start').disabled === false")
     if qtype: pg.select_option("#qtype", qtype)
     pg.set_checked("#practice", practice)
-    pg.click("#start"); pg.wait_for_selector(".msg.assistant")
+    pg.click("#start"); pg.wait_for_selector(".msg.assistant", timeout=10000)
     for a in ANS:
         pg.fill("#input", a); pg.click("#send"); pg.wait_for_function("document.querySelectorAll('.msg').length >= " + str((ANS.index(a) + 1) * 2 + 1)); pg.wait_for_function("!document.getElementById('send').disabled")
     pg.click("#end"); pg.wait_for_selector("#result:not([hidden]) .scorehead", timeout=10000); pg.wait_for_timeout(1500)
@@ -33,19 +33,21 @@ with sync_playwright() as p:
     check("timed is on by default with 30 minutes", pg.is_checked("#timed") and pg.inner_text("#limitMin") == "30")
 
     pg.screenshot(path=str(OUT / "01-home.png"), clip={"x": 0, "y": 0, "width": 430, "height": 620})
-    pg.select_option("#qtype", "Behavioral"); pg.click("#start"); pg.wait_for_selector(".msg.assistant")
+    pg.click("label.mode:nth-child(2)")
+    pg.select_option("#qtype", "Behavioral"); pg.click("#start"); pg.wait_for_selector(".msg.assistant", timeout=10000)
     check("timer shows and counts", pg.is_visible("#timer") and pg.inner_text("#timer").startswith("29:") or pg.inner_text("#timer") == "30:00")
     check("meta line names the type", "Behavioral" in pg.inner_text("#meta"), pg.inner_text("#meta"))
-    check("setup is locked during the interview", pg.is_disabled("#qtype") and pg.is_disabled("#timed"))
+    check("the start screen is replaced by the interview", pg.is_hidden("#setup") and pg.is_visible("#chat"))
     for a in ANS:
         pg.fill("#input", a); pg.click("#send"); pg.wait_for_function("!document.getElementById('send').disabled")
     pg.screenshot(path=str(OUT / "02-interview.png"))
     pg.click("#end"); pg.wait_for_selector("#result .scorehead", timeout=10000); pg.wait_for_timeout(1800)
     check("timer stops after ending", not pg.is_visible("#timer"))
     check("result shows only the 4 skills for behavioral", pg.locator("#result .dim").count() == 4, pg.locator("#result .dim").count())
+    check("result includes the transcript", pg.locator("#result details.model").count() == 2)
     check("placement banner", "placed" in pg.inner_text("#result .levelup").lower())
-    check("model answer is offered, collapsed", pg.locator("#result details.model").count() == 1 and not pg.locator("#result details.model").get_attribute("open"))
-    pg.click("#result details.model summary"); pg.wait_for_timeout(300)
+    check("model answer is offered, collapsed", pg.locator("#result details.model").count() == 2 and not pg.locator("#result details.model").first.get_attribute("open"))
+    pg.click("#result details.model summary >> nth=0"); pg.wait_for_timeout(300)
     check("model answer opens with an outline", pg.locator("#result details.model ol li").count() >= 3)
     pg.screenshot(path=str(OUT / "03-result.png"), full_page=True)
     check("skills panel is filled", pg.locator("#skills .skill").count() >= 1)
@@ -63,7 +65,7 @@ with sync_playwright() as p:
 
     # timer runs out -> auto end
     pg.goto(B + "/?limit=5"); pg.wait_for_function("document.getElementById('start').disabled === false")
-    pg.click("#start"); pg.wait_for_selector(".msg.assistant")
+    pg.click("#start"); pg.wait_for_selector(".msg.assistant", timeout=10000)
     for a in ANS:
         pg.fill("#input", a); pg.click("#send"); pg.wait_for_function("!document.getElementById('send').disabled")
     pg.wait_for_selector("#result .scorehead", timeout=15000)
